@@ -138,50 +138,67 @@ class _MmaxHomeState extends State<MmaxHome> {
 
 
   Future<void> showReports() async {
-    final db = AppDatabase.instance;
-    final summary = await db.salesSummary();
-    final invoices = await db.recentInvoices();
-    if (!mounted) return;
-    String money(double value) => '${value.toStringAsFixed(0)} د.ع';
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('تقارير المبيعات'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _reportTile('مبيعات اليوم', money(summary['today'] ?? 0), Icons.today),
-                _reportTile('إجمالي المبيعات', money(summary['all'] ?? 0), Icons.trending_up),
-                _reportTile('المبيعات النقدية', money(summary['cash'] ?? 0), Icons.payments),
-                _reportTile('المبيعات الآجلة', money(summary['credit'] ?? 0), Icons.receipt_long),
-                _reportTile('عدد الفواتير', (summary['count'] ?? 0).toStringAsFixed(0), Icons.description),
-                const Divider(),
-                const Text('آخر الفواتير', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-                if (invoices.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد فواتير بعد')),
-                ...invoices.map((invoice) => ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text("فاتورة #${invoice['id']} - ${invoice['customer_name'] ?? 'زبون نقدي عام'}"),
-                  subtitle: Text("${(invoice['created_at'] as String).replaceFirst('T', ' ').split('.').first} • ${invoice['payment_type'] == 'credit' ? 'آجل' : 'نقدي'}"),
-                  trailing: Text(money((invoice['total'] as num).toDouble())),
-                )),
-              ],
-            ),
-          ),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق'))],
-      ),
-    );
+    DateTime? start;
+    DateTime? end;
+    String period='الكل';
+    var summary=await AppDatabase.instance.salesSummaryPeriod();
+    var invoices=await AppDatabase.instance.recentInvoices();
+    if(!mounted)return;
+    String money(double v)=>'${v.toStringAsFixed(0)} د.ع';
+    await showDialog<void>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(dialogContext,refresh)=>AlertDialog(
+      title:const Text('التقارير المالية والأرباح'),
+      content:SizedBox(width:double.maxFinite,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+        Wrap(spacing:6,runSpacing:6,children:[
+          for(final option in ['الكل','اليوم','هذا الشهر','اختر فترة'])
+            ChoiceChip(label:Text(option),selected:period==option,onSelected:(v)async{
+              if(!v)return;
+              DateTime? a;DateTime? b;
+              if(option=='اليوم'){final n=DateTime.now();a=DateTime(n.year,n.month,n.day);b=a.add(const Duration(days:1));}
+              if(option=='هذا الشهر'){final n=DateTime.now();a=DateTime(n.year,n.month,1);b=DateTime(n.year,n.month+1,1);}
+              if(option=='اختر فترة'){
+                final picked=await showDateRangePicker(context:dialogContext,firstDate:DateTime(2020),lastDate:DateTime(2100),initialDateRange:DateTimeRange(start:DateTime.now().subtract(const Duration(days:6)),end:DateTime.now()));
+                if(picked==null)return;a=picked.start;b=picked.end.add(const Duration(days:1));
+              }
+              final result=await AppDatabase.instance.salesSummaryPeriod(start:a,end:b);
+              refresh(()=>{period=option,start=a,end=b,summary=result});
+            })
+        ]),
+        const SizedBox(height:8),
+        Text('الفترة المعروضة: $period',style:const TextStyle(color:Colors.black54,fontWeight:FontWeight.w600)),
+        _reportTile('إجمالي المبيعات',money(summary['sales']??0),Icons.point_of_sale),
+        _reportTile('المبيعات النقدية',money(summary['cash']??0),Icons.payments,color:Colors.green),
+        _reportTile('المبيعات الآجلة',money(summary['credit']??0),Icons.receipt_long,color:Colors.orange),
+        _reportTile('كلفة البضاعة المسجلة',money(summary['cost']??0),Icons.inventory_2),
+        _reportTile('الربح الإجمالي التقديري',money(summary['gross_profit']??0),Icons.trending_up,color:teal),
+        _reportTile('عدد الفواتير',(summary['count']??0).toStringAsFixed(0),Icons.description),
+        if((summary['missing_cost']??0)>0)
+          Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text('تنبيه: توجد مواد مباعة بلا كلفة شراء مسجلة. الربح المعروض غير مكتمل وقد يكون أعلى من الحقيقي.',style:const TextStyle(color:Colors.deepOrange,fontWeight:FontWeight.w600))),
+        const Divider(),
+        const Text('مقارنة النقدي والآجل',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+        _reportBar('نقدي',summary['cash']??0,summary['sales']??0,Colors.green),
+        _reportBar('آجل / أقساط',summary['credit']??0,summary['sales']??0,Colors.orange),
+        const Divider(),
+        const Text('آخر الفواتير',style:TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+        if(invoices.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('لا توجد فواتير بعد')),
+        ...invoices.map((invoice)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text('فاتورة #${invoice['id']} - ${invoice['customer_name']??'زبون نقدي عام'}'),subtitle:Text('${(invoice['created_at'] as String).replaceFirst('T',' ').split('.').first} • ${invoice['payment_type']=='credit'?'آجل':'نقدي'}'),trailing:Text(money((invoice['total'] as num).toDouble())))),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('إغلاق'))],
+    )));
   }
 
-  Widget _reportTile(String label, String value, IconData icon) => ListTile(
+  Widget _reportBar(String label,double value,double total,Color color){
+    final fraction=total<=0?0.0:(value/total).clamp(0.0,1.0);
+    return Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(label),Text('${value.toStringAsFixed(0)} د.ع')]),
+      const SizedBox(height:4),
+      LinearProgressIndicator(value:fraction,color:color,minHeight:9,backgroundColor:Colors.black12),
+    ]));
+  }
+
+  Widget _reportTile(String label, String value, IconData icon, {Color color = teal}) => ListTile(
     dense: true,
     contentPadding: EdgeInsets.zero,
-    leading: Icon(icon, color: teal),
+    leading: Icon(icon, color: color),
     title: Text(label),
     trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, color: teal)),
   );
