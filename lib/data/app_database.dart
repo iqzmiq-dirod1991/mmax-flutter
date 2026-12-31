@@ -85,7 +85,7 @@ class AppDatabase {
 
   Future<Map<String, double>> customerTotals(int customerId) async {
     final db = await database;
-    final rows = await db.rawQuery("SELECT COALESCE((SELECT SUM(total) FROM invoices WHERE customer_id=? AND payment_type='credit'),0) AS debt, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id=?),0) AS paid, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id=? AND strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime')),0) AS month_paid FROM invoices", [customerId, customerId, customerId]);
+    final rows = await db.rawQuery("SELECT COALESCE((SELECT SUM(total) FROM invoices WHERE customer_id=? AND payment_type='credit'),0) AS debt, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id=?),0) AS paid, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id=? AND strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime')),0) AS month_paid FROM (SELECT 1)", [customerId, customerId, customerId]);
     final r=rows.first;
     return {'debt':(r['debt'] as num).toDouble(),'paid':(r['paid'] as num).toDouble(),'month_paid':(r['month_paid'] as num).toDouble()};
   }
