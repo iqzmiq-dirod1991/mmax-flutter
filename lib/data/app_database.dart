@@ -63,15 +63,50 @@ class AppDatabase {
     return db.query('customers', orderBy: 'id');
   }
 
-  Future<int> insertProduct({required String name, required double price, required int stock, String? barcode}) async {
+  Future<int> insertProduct({required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate}) async {
     final db = await database;
     final code = barcode?.trim();
-    return db.insert('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'created_at': DateTime.now().toIso8601String()});
+    return db.insert('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'wholesale_price': wholesalePrice, 'special_price': specialPrice, 'expiry_date': expiryDate, 'created_at': DateTime.now().toIso8601String()});
   }
 
-  Future<int> insertCustomer({required String name, required String phone}) async {
+  Future<int> insertCustomer({required String name, required String phone, String priceCategory = 'مفرد', double creditLimit = 0}) async {
     final db = await database;
-    return db.insert('customers', {'name': name, 'phone': phone, 'created_at': DateTime.now().toIso8601String()});
+    return db.insert('customers', {'name': name, 'phone': phone, 'price_category': priceCategory, 'credit_limit': creditLimit, 'created_at': DateTime.now().toIso8601String()});
+  }
+
+  Future<void> updateCustomer({required int id, required String name, required String phone, required String priceCategory, required double creditLimit}) async {
+    final db = await database;
+    await db.update('customers', {'name': name, 'phone': phone, 'price_category': priceCategory, 'credit_limit': creditLimit}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<Map<String, double>> customerTotals(int customerId) async {
+    final db = await database;
+    final rows = await db.rawQuery("SELECT COALESCE((SELECT SUM(total) FROM invoices WHERE customer_id=? AND payment_type='credit'),0) AS debt, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id=?),0) AS paid, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id=? AND strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime')),0) AS month_paid FROM invoices", [customerId, customerId, customerId]);
+    final r=rows.first;
+    return {'debt':(r['debt'] as num).toDouble(),'paid':(r['paid'] as num).toDouble(),'month_paid':(r['month_paid'] as num).toDouble()};
+  }
+
+  Future<List<Map<String, Object?>>> customerLedgerEntries(int customerId, {String filter = 'all', DateTime? start, DateTime? end}) async {
+    final db = await database;
+    final args=<Object?>[customerId];
+    var where="customer_id = ?";
+    if(filter=='debt') where += " AND payment_type = 'credit'";
+    if(filter=='payments') where += " AND payment_type = 'payment'";
+    final dateParts=<String>[];
+    if(start!=null){dateParts.add('created_at >= ?');args.add(start.toIso8601String());}
+    if(end!=null){dateParts.add('created_at < ?');args.add(end.toIso8601String());}
+    if(dateParts.isNotEmpty) where += ' AND '+dateParts.join(' AND ');
+    final invoices= filter=='payments' ? <Map<String,Object?>>[] : await db.rawQuery("SELECT id, total AS amount, created_at, 'invoice' AS kind, payment_type FROM invoices WHERE $where",args);
+    final payArgs=<Object?>[customerId]; var payWhere='customer_id = ?';
+    if(filter=='debt') payWhere += ' AND 1=0';
+    final payDates=<String>[];
+    if(start!=null){payDates.add('created_at >= ?');payArgs.add(start.toIso8601String());}
+    if(end!=null){payDates.add('created_at < ?');payArgs.add(end.toIso8601String());}
+    if(payDates.isNotEmpty) payWhere += ' AND '+payDates.join(' AND ');
+    final payments=filter=='debt'?<Map<String,Object?>>[]:await db.rawQuery("SELECT id, amount, created_at, 'payment' AS kind, 'cash' AS payment_type FROM customer_payments WHERE $payWhere",payArgs);
+    final all=<Map<String,Object?>>[...invoices,...payments];
+    all.sort((a,b)=>(b['created_at'] as String).compareTo(a['created_at'] as String));
+    return all;
   }
 
   Future<void> completeSale({required int? customerId, required double total, required double discount, required String paymentType, required List<Map<String, Object?>> items}) async {
@@ -224,10 +259,10 @@ class AppDatabase {
   }
 
 
-  Future<void> updateProduct({required int id, required String name, required double price, required int stock, String? barcode}) async {
+  Future<void> updateProduct({required int id, required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate}) async {
     final db = await database;
     final code = barcode?.trim();
-    await db.update('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code}, where: 'id = ?', whereArgs: [id]);
+    await db.update('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'wholesale_price': wholesalePrice, 'special_price': specialPrice, 'expiry_date': expiryDate}, where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> deleteProduct(int id) async {
