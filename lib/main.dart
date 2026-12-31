@@ -615,6 +615,10 @@ class _MmaxHomeState extends State<MmaxHome> {
       _notify('قيمة الخصم غير صحيحة');
       return;
     }
+    if (credit && selectedCustomer != null && selectedCustomer!.creditLimit > 0 && (debts[selectedCustomer!.id] ?? 0) + total > selectedCustomer!.creditLimit) {
+      _notify('تجاوزت الفاتورة سقف الدين المسموح لهذا الزبون');
+      return;
+    }
     setState(() => saving = true);
     try {
       final items = cart.entries.map((e) => <String, Object?>{
