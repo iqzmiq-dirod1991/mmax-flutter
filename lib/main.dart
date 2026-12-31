@@ -272,8 +272,7 @@ class _MmaxHomeState extends State<MmaxHome> {
         : ListView.builder(shrinkWrap: true, itemCount: events.length, itemBuilder: (context, i) {
             final e = events[i];
             return ListTile(dense: true, leading: const Icon(Icons.history, color: teal),
-              title: Text(e['action'] as String), subtitle: Text('${e['details']}
-${(e['created_at'] as String).replaceFirst('T', ' ').split('.').first}'));
+              title: Text(e['action'] as String), subtitle: Text('${e['details']}\n${(e['created_at'] as String).replaceFirst('T', ' ').split('.').first}'));
           })),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
     ));
@@ -502,9 +501,7 @@ ${(e['created_at'] as String).replaceFirst('T', ' ').split('.').first}'));
                   child: ListTile(
                     dense: true,
                     title: Text('القسط ${item['installment_no']} • ${amount.toStringAsFixed(0)} د.ع'),
-                    subtitle: Text('الاستحقاق: ${dateLabel(item['due_date'] as String)}
-المدفوع: ${paid.toStringAsFixed(0)} • المتبقي: ${left.toStringAsFixed(0)} د.ع
-$status', style: TextStyle(color: overdue ? Colors.red : null)),
+                    subtitle: Text('الاستحقاق: ${dateLabel(item['due_date'] as String)}\nالمدفوع: ${paid.toStringAsFixed(0)} • المتبقي: ${left.toStringAsFixed(0)} د.ع\n$status', style: TextStyle(color: overdue ? Colors.red : null)),
                     isThreeLine: true,
                     trailing: left > 0.009 ? IconButton(tooltip: 'تسديد القسط', icon: const Icon(Icons.payments, color: teal), onPressed: () { Navigator.pop(dialogContext); payScheduledInstallment(customer, item); }) : const Icon(Icons.check_circle, color: Colors.green),
                   ),
