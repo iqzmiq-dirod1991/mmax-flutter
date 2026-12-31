@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'data/app_database.dart';
 
 void main() => runApp(const MmaxApp());
@@ -273,6 +278,44 @@ class _MmaxHomeState extends State<MmaxHome> {
     ));
   }
 
+  Future<void> backupDatabase() async {
+    try {
+      final dbPath = p.join(await getDatabasesPath(), 'mmax_local.db');
+      await AppDatabase.instance.close();
+      final source = File(dbPath);
+      if (!await source.exists()) { _notify('لا توجد قاعدة بيانات لنسخها'); return; }
+      final dir = await getTemporaryDirectory();
+      final backup = await source.copy(p.join(dir.path, 'MMAX-backup-${DateTime.now().millisecondsSinceEpoch}.db'));
+      await _loadData();
+      await Share.shareXFiles([XFile(backup.path)], text: 'نسخة احتياطية من بيانات MMAX');
+      await AppDatabase.instance.logEvent('نسخ احتياطي', 'تم تجهيز نسخة احتياطية من قاعدة البيانات');
+    } catch (e) { _notify('تعذر إنشاء النسخة الاحتياطية: $e'); }
+  }
+
+  Future<void> restoreDatabase() async {
+    final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('استعادة نسخة احتياطية'),
+      content: const Text('سيتم استبدال بيانات التطبيق الحالية بالنسخة المختارة. خذ نسخة احتياطية أولاً. هل تريد المتابعة؟'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('متابعة'))],
+    ));
+    if (confirm != true) return;
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['db'], withData: true);
+      if (picked == null || picked.files.single.bytes == null) return;
+      final bytes = picked.files.single.bytes!;
+      if (bytes.length < 16 || String.fromCharCodes(bytes.take(15)) != 'SQLite format 3') {
+        _notify('الملف المحدد ليس نسخة SQLite صالحة'); return;
+      }
+      final dbPath = p.join(await getDatabasesPath(), 'mmax_local.db');
+      await AppDatabase.instance.close();
+      await File(dbPath).writeAsBytes(bytes, flush: true);
+      if (!mounted) return;
+      setState(() { loading = true; cart.clear(); discountController.clear(); });
+      await _loadData();
+      if (mounted) _notify('تمت استعادة النسخة الاحتياطية');
+    } catch (e) { if (mounted) { setState(() => loading = false); _notify('فشلت الاستعادة: $e'); } }
+  }
+
   Future<void> showSettings() async {
     final controller = TextEditingController(text: storeName);
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
@@ -476,7 +519,7 @@ class _MmaxHomeState extends State<MmaxHome> {
             IconButton(tooltip: 'التقويم', onPressed: () => _notify('التقويم قيد التطوير'), icon: const Icon(Icons.calendar_month)),
             IconButton(tooltip: 'الإعدادات', onPressed: showSettings, icon: const Icon(Icons.settings)),
             IconButton(tooltip: 'التقارير', onPressed: showReports, icon: const Icon(Icons.bar_chart)),
-            IconButton(tooltip: 'النسخ الاحتياطي', onPressed: () => _notify('النسخ الاحتياطي قيد التطوير'), icon: const Icon(Icons.cloud_upload)),
+            PopupMenuButton<String>(tooltip: 'النسخ الاحتياطي', icon: const Icon(Icons.backup), onSelected: (v) { if (v == 'backup') backupDatabase(); if (v == 'restore') restoreDatabase(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'backup', child: Text('إنشاء نسخة احتياطية')), PopupMenuItem(value: 'restore', child: Text('استعادة نسخة احتياطية'))]),
             IconButton(tooltip: 'السجل', onPressed: showAuditLog, icon: const Icon(Icons.history)),
           ],
         ),
