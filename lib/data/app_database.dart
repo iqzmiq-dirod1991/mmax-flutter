@@ -325,7 +325,14 @@ class AppDatabase {
       final r = await db.rawQuery('SELECT COUNT(*) AS products, COALESCE(SUM(stock),0) AS units FROM products');
       return {'products': r.first['products'] ?? 0, 'units': r.first['units'] ?? 0};
     }
-    final r = await db.rawQuery("SELECT COUNT(*) AS customers, COALESCE(SUM((SELECT COALESCE(SUM(total),0) FROM invoices i WHERE i.customer_id=c.id AND i.payment_type='credit') - (SELECT COALESCE(SUM(amount),0) FROM customer_payments p WHERE p.customer_id=c.id)),0) AS debt, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE created_at >= ? AND created_at < ?),0) AS payments FROM customers c", [start.toIso8601String(), end.toIso8601String()]);
+    final r = await db.rawQuery(
+      "SELECT COUNT(*) AS customers, "
+      "COALESCE((SELECT SUM(total) FROM invoices WHERE payment_type='credit' AND created_at < ?),0) - "
+      "COALESCE((SELECT SUM(amount) FROM customer_payments WHERE created_at < ?),0) AS debt, "
+      "COALESCE((SELECT SUM(amount) FROM customer_payments WHERE created_at >= ? AND created_at < ?),0) AS payments "
+      "FROM customers",
+      [end.toIso8601String(), end.toIso8601String(), start.toIso8601String(), end.toIso8601String()],
+    );
     return {'customers': r.first['customers'] ?? 0, 'outstanding_debt': r.first['debt'] ?? 0, 'month_payments': r.first['payments'] ?? 0};
   }
 
