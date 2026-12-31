@@ -300,7 +300,9 @@ class AppDatabase {
     final itemWhere = conditions.isEmpty
         ? ''
         : 'WHERE ' + conditions.map((c) => 'i.$c').join(' AND ');
-    final missingCostAnd = conditions.isEmpty ? '' : ' AND invoice_items.cost_price<=0';
+    final missingCostWhere = conditions.isEmpty
+        ? 'WHERE invoice_items.cost_price<=0'
+        : '$itemWhere AND invoice_items.cost_price<=0';
 
     final rows = await db.rawQuery("""
       SELECT COALESCE(SUM(invoices.total),0) AS sales,
@@ -311,7 +313,7 @@ class AppDatabase {
         ${itemWhere}),0) AS cost,
       COALESCE((SELECT COUNT(*)
         FROM invoice_items JOIN invoices i ON i.id=invoice_items.invoice_id
-        ${itemWhere}${missingCostAnd}),0) AS missing_cost,
+        ${missingCostWhere}),0) AS missing_cost,
       COUNT(invoices.id) AS count
       FROM invoices ${invoiceWhere}
     """, [...args, ...args, ...args]);
