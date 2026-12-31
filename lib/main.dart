@@ -173,11 +173,28 @@ class _MmaxHomeState extends State<MmaxHome> {
     if (!mounted) return;
     await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('أرشيف الإقفالات الشهرية'),
-      content: SizedBox(width: double.maxFinite, child: rows.isEmpty ? const Text('لا توجد إقفالات محفوظة بعد.') : ListView(shrinkWrap: true, children: rows.map((r) => ListTile(dense: true, title: Text('${r['section']} - ${r['month']}/${r['year']}'), subtitle: Text('تاريخ الحفظ: ${(r['created_at'] as String).replaceFirst('T', ' ').split('.').first}'))).toList())),
+      content: SizedBox(width: double.maxFinite, child: rows.isEmpty ? const Text('لا توجد إقفالات محفوظة بعد.') : ListView(shrinkWrap: true, children: rows.map((r) => ListTile(
+        dense: true,
+        leading: const Icon(Icons.archive_outlined, color: teal),
+        title: Text('${r['section']} - ${r['month']}/${r['year']}'),
+        subtitle: Text('تاريخ الحفظ: ${(r['created_at'] as String).replaceFirst('T', ' ').split('.').first}'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () {
+          Map<String, dynamic> summary = {};
+          try { summary = Map<String, dynamic>.from(jsonDecode(r['summary'] as String) as Map); } catch (_) {}
+          showDialog<void>(context: ctx, builder: (detailContext) => AlertDialog(
+            title: Text('ملخص ${r['section']} - ${r['month']}/${r['year']}'),
+            content: SizedBox(width: double.maxFinite, child: summary.isEmpty ? const Text('لا تتوفر تفاصيل لهذا الإقفال.') : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: summary.entries.map((e) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Expanded(child: Text(e.key.replaceAll('_', ' '))), Text(e.value is num ? (e.value as num).toStringAsFixed(0) : '${e.value}', style: const TextStyle(fontWeight: FontWeight.bold))]),
+            )).toList())),
+            actions: [TextButton(onPressed: () => Navigator.pop(detailContext), child: const Text('إغلاق'))],
+          ));
+        },
+      )).toList())),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
     ));
   }
-
   Future<void> showReports() async {
     DateTime? start;
     DateTime? end;
