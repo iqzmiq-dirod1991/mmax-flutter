@@ -1,0 +1,77 @@
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+class AppDatabase {
+  AppDatabase._();
+  static final AppDatabase instance = AppDatabase._();
+  Database? _db;
+
+  Future<Database> get database async {
+    if (_db != null) return _db!;
+    final root = await getDatabasesPath();
+    _db = await openDatabase(
+      p.join(root, 'mmax_local.db'),
+      version: 1,
+      onCreate: (db, version) async {
+        await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, total REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, payment_type TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
+        await db.execute('CREATE TABLE invoice_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL, FOREIGN KEY(invoice_id) REFERENCES invoices(id), FOREIGN KEY(product_id) REFERENCES products(id))');
+        await db.insert('customers', {'name': 'زبون نقدي عام', 'phone': '', 'created_at': DateTime.now().toIso8601String()});
+      },
+    );
+    return _db!;
+  }
+
+  Future<List<Map<String, Object?>>> getProducts() async {
+    final db = await database;
+    return db.query('products', orderBy: 'name COLLATE NOCASE');
+  }
+
+  Future<List<Map<String, Object?>>> getCustomers() async {
+    final db = await database;
+    return db.query('customers', orderBy: 'id');
+  }
+
+  Future<int> insertProduct({required String name, required double price, required int stock}) async {
+    final db = await database;
+    return db.insert('products', {'name': name, 'price': price, 'stock': stock, 'created_at': DateTime.now().toIso8601String()});
+  }
+
+  Future<int> insertCustomer({required String name, required String phone}) async {
+    final db = await database;
+    return db.insert('customers', {'name': name, 'phone': phone, 'created_at': DateTime.now().toIso8601String()});
+  }
+
+  Future<void> completeSale({required int? customerId, required double total, required double discount, required String paymentType, required List<Map<String, Object?>> items}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final item in items) {
+        final id = item['product_id'] as int;
+        final quantity = item['quantity'] as int;
+        final rows = await txn.query('products', columns: ['stock'], where: 'id = ?', whereArgs: [id], limit: 1);
+        if (rows.isEmpty || (rows.first['stock'] as int) < quantity) {
+          throw StateError('الكمية المتوفرة غير كافية للمادة ' + (item['product_name'] as String));
+        }
+      }
+      final invoiceId = await txn.insert('invoices', {
+        'customer_id': customerId, 'total': total, 'discount': discount,
+        'payment_type': paymentType, 'created_at': DateTime.now().toIso8601String(),
+      });
+      for (final item in items) {
+        await txn.insert('invoice_items', {
+          'invoice_id': invoiceId, 'product_id': item['product_id'],
+          'product_name': item['product_name'], 'quantity': item['quantity'],
+          'unit_price': item['unit_price'], 'line_total': item['line_total'],
+        });
+        await txn.rawUpdate('UPDATE products SET stock = stock - ? WHERE id = ?', [item['quantity'], item['product_id']]);
+      }
+    });
+  }
+
+  Future<int> invoiceCount() async {
+    final db = await database;
+    final result = await db.rawQuery('SELECT COUNT(*) AS count FROM invoices');
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+}
