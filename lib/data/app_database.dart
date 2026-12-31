@@ -11,13 +11,13 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
-      version: 6,
+      version: 7,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", price_category TEXT NOT NULL DEFAULT 'مفرد', credit_limit REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
-        await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), barcode TEXT, wholesale_price REAL NOT NULL DEFAULT 0, special_price REAL NOT NULL DEFAULT 0, expiry_date TEXT, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), barcode TEXT, wholesale_price REAL NOT NULL DEFAULT 0, special_price REAL NOT NULL DEFAULT 0, expiry_date TEXT, cost_price REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
         await db.execute('CREATE UNIQUE INDEX idx_products_barcode ON products(barcode) WHERE barcode IS NOT NULL AND barcode != ""');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, total REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, payment_type TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
-        await db.execute('CREATE TABLE invoice_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL, FOREIGN KEY(invoice_id) REFERENCES invoices(id), FOREIGN KEY(product_id) REFERENCES products(id))');
+        await db.execute('CREATE TABLE invoice_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL, cost_price REAL NOT NULL DEFAULT 0, FOREIGN KEY(invoice_id) REFERENCES invoices(id), FOREIGN KEY(product_id) REFERENCES products(id))');
         await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
@@ -48,6 +48,10 @@ class AppDatabase {
           await db.execute('ALTER TABLE products ADD COLUMN special_price REAL NOT NULL DEFAULT 0');
           await db.execute('ALTER TABLE products ADD COLUMN expiry_date TEXT');
         }
+        if (oldVersion < 7) {
+          await db.execute('ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE invoice_items ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
+        }
       },
     );
     return _db!;
@@ -63,10 +67,10 @@ class AppDatabase {
     return db.query('customers', orderBy: 'id');
   }
 
-  Future<int> insertProduct({required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate}) async {
+  Future<int> insertProduct({required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate, double costPrice = 0}) async {
     final db = await database;
     final code = barcode?.trim();
-    return db.insert('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'wholesale_price': wholesalePrice, 'special_price': specialPrice, 'expiry_date': expiryDate, 'created_at': DateTime.now().toIso8601String()});
+    return db.insert('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'wholesale_price': wholesalePrice, 'special_price': specialPrice, 'expiry_date': expiryDate, 'cost_price': costPrice, 'created_at': DateTime.now().toIso8601String()});
   }
 
   Future<int> insertCustomer({required String name, required String phone, String priceCategory = 'مفرد', double creditLimit = 0}) async {
@@ -128,7 +132,7 @@ class AppDatabase {
         await txn.insert('invoice_items', {
           'invoice_id': invoiceId, 'product_id': item['product_id'],
           'product_name': item['product_name'], 'quantity': item['quantity'],
-          'unit_price': item['unit_price'], 'line_total': item['line_total'],
+          'unit_price': item['unit_price'], 'line_total': item['line_total'], 'cost_price': item['cost_price'] ?? 0,
         });
         await txn.rawUpdate('UPDATE products SET stock = stock - ? WHERE id = ?', [item['quantity'], item['product_id']]);
       }
@@ -262,7 +266,7 @@ class AppDatabase {
   Future<void> updateProduct({required int id, required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate}) async {
     final db = await database;
     final code = barcode?.trim();
-    await db.update('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'wholesale_price': wholesalePrice, 'special_price': specialPrice, 'expiry_date': expiryDate}, where: 'id = ?', whereArgs: [id]);
+    await db.update('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'wholesale_price': wholesalePrice, 'special_price': specialPrice, 'expiry_date': expiryDate, 'cost_price': costPrice}, where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> deleteProduct(int id) async {
