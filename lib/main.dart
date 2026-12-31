@@ -406,12 +406,72 @@ class _MmaxHomeState extends State<MmaxHome> {
     noteController.dispose();
   }
 
+
+  Future<void> createCustomerSchedule(Customer customer) async {
+    final countController = TextEditingController(text: '3');
+    DateTime firstDue = DateTime.now().add(const Duration(days: 30));
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('جدولة الدين على أقساط'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('سيتم توزيع الدين غير المجدول بالتساوي على الأقساط.'),
+        TextField(controller: countController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الأقساط (1–60)')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final chosen = await showDatePicker(context: ctx, initialDate: firstDue, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 3650)));
+            if (chosen != null) refresh(() => firstDue = chosen);
+          },
+          icon: const Icon(Icons.calendar_month),
+          label: Text('أول استحقاق: ${firstDue.year}/${firstDue.month.toString().padLeft(2, '0')}/${firstDue.day.toString().padLeft(2, '0')}'),
+        ),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إنشاء الجدول'))],
+    )));
+    if (ok == true) {
+      final count = int.tryParse(countController.text.trim());
+      try {
+        if (count == null || count < 1 || count > 60) throw StateError('عدد الأقساط يجب أن يكون بين 1 و60');
+        await AppDatabase.instance.createInstallmentSchedule(customerId: customer.id, count: count, firstDueDate: firstDue);
+        await AppDatabase.instance.logEvent('جدولة أقساط', 'الزبون: ${customer.name} - عدد الأقساط: $count');
+        if (mounted) { _notify('تم إنشاء جدول الأقساط'); showCustomerLedger(customer); }
+      } catch (e) { _notify('تعذر إنشاء الجدول: $e'); }
+    }
+    countController.dispose();
+  }
+
+  Future<void> payScheduledInstallment(Customer customer, Map<String, Object?> installment) async {
+    final remaining = (installment['amount'] as num).toDouble() - (installment['paid_amount'] as num).toDouble();
+    final amountController = TextEditingController(text: remaining.toStringAsFixed(0));
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('تسديد القسط رقم ${installment['installment_no']}'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('المتبقي من القسط: ${remaining.toStringAsFixed(0)} د.ع'),
+        TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'مبلغ التسديد')),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تسجيل'))],
+    ));
+    if (ok == true) {
+      final amount = double.tryParse(amountController.text.trim());
+      try {
+        if (amount == null) throw StateError('أدخل مبلغاً صحيحاً');
+        await AppDatabase.instance.payInstallment(installmentId: installment['id'] as int, customerId: customer.id, amount: amount);
+        await AppDatabase.instance.logEvent('تسديد قسط', 'الزبون: ${customer.name} - القسط: ${installment['installment_no']} - المبلغ: ${amount.toStringAsFixed(0)} د.ع');
+        await _loadData();
+        if (mounted) { _notify('تم تسجيل تسديد القسط'); showCustomerLedger(customer); }
+      } catch (e) { _notify('تعذر تسجيل التسديد: $e'); }
+    }
+    amountController.dispose();
+  }
+
   Future<void> showCustomerLedger(Customer customer) async {
     final db = AppDatabase.instance;
     final balance = await db.customerDebt(customer.id);
     final invoices = await db.customerCreditInvoices(customer.id);
     final payments = await db.customerPayments(customer.id);
+    final installments = await db.customerInstallments(customer.id);
     if (!mounted) return;
+    final now = DateTime.now();
+    String dateLabel(String raw) => raw.split('T').first;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -424,14 +484,38 @@ class _MmaxHomeState extends State<MmaxHome> {
             children: [
               Text('الدين المتبقي: ${balance.toStringAsFixed(0)} د.ع', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: teal)),
               const Divider(),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                const Text('جدول الأقساط', style: TextStyle(fontWeight: FontWeight.bold)),
+                if (balance > 0) TextButton.icon(onPressed: () { Navigator.pop(dialogContext); createCustomerSchedule(customer); }, icon: const Icon(Icons.add), label: const Text('جدولة')),
+              ]),
+              if (installments.isEmpty) const Text('لم تتم جدولة الدين على أقساط.'),
+              ...installments.map((item) {
+                final amount = (item['amount'] as num).toDouble();
+                final paid = (item['paid_amount'] as num).toDouble();
+                final left = amount - paid;
+                final due = DateTime.tryParse(item['due_date'] as String) ?? now;
+                final overdue = left > 0.009 && due.isBefore(DateTime(now.year, now.month, now.day));
+                final status = left <= 0.009 ? 'مكتمل' : overdue ? 'متأخر' : paid > 0 ? 'مدفوع جزئياً' : 'بانتظار التسديد';
+                return Card(
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  child: ListTile(
+                    dense: true,
+                    title: Text('القسط ${item['installment_no']} • ${amount.toStringAsFixed(0)} د.ع'),
+                    subtitle: Text('الاستحقاق: ${dateLabel(item['due_date'] as String)}\nالمدفوع: ${paid.toStringAsFixed(0)} • المتبقي: ${left.toStringAsFixed(0)} د.ع\n$status', style: TextStyle(color: overdue ? Colors.red : null)),
+                    isThreeLine: true,
+                    trailing: left > 0.009 ? IconButton(tooltip: 'تسديد القسط', icon: const Icon(Icons.payments, color: teal), onPressed: () { Navigator.pop(dialogContext); payScheduledInstallment(customer, item); }) : const Icon(Icons.check_circle, color: Colors.green),
+                  ),
+                );
+              }),
+              const Divider(),
               const Text('فواتير الآجل', style: TextStyle(fontWeight: FontWeight.bold)),
               if (invoices.isEmpty) const Text('لا توجد فواتير آجلة'),
               ...invoices.map((invoice) => ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text("فاتورة #${invoice['id']}"),
-                subtitle: Text((invoice['created_at'] as String).replaceFirst('T', ' ').split('.').first),
-                trailing: Text("${(invoice['total'] as num).toStringAsFixed(0)} د.ع"),
+                title: Text('فاتورة #${invoice['id']}'),
+                subtitle: Text(dateLabel(invoice['created_at'] as String)),
+                trailing: Text('${(invoice['total'] as num).toStringAsFixed(0)} د.ع'),
               )),
               const Divider(),
               const Text('التسديدات', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -439,14 +523,14 @@ class _MmaxHomeState extends State<MmaxHome> {
               ...payments.map((payment) => ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text("${(payment['amount'] as num).toStringAsFixed(0)} د.ع"),
-                subtitle: Text((payment['created_at'] as String).replaceFirst('T', ' ').split('.').first),
+                title: Text('${(payment['amount'] as num).toStringAsFixed(0)} د.ع'),
+                subtitle: Text('${dateLabel(payment['created_at'] as String)} • ${payment['note'] ?? ''}'),
               )),
             ],
           )),
         ),
         actions: [
-          if (balance > 0) FilledButton.icon(onPressed: () { Navigator.pop(dialogContext); recordCustomerPayment(customer); }, icon: const Icon(Icons.payments), label: const Text('تسجيل تسديد')),
+          if (balance > 0) FilledButton.icon(onPressed: () { Navigator.pop(dialogContext); recordCustomerPayment(customer); }, icon: const Icon(Icons.payments), label: const Text('تسديد عام')),
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق')),
         ],
       ),
