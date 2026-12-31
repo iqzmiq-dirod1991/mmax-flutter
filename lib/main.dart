@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:sqflite/sqflite.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
@@ -14,10 +15,11 @@ const page = Color(0xFFF3F5F6);
 const ink = Color(0xFF263331);
 
 class Product {
-  Product({required this.id, required this.name, required this.price, required this.stock});
+  Product({required this.id, required this.name, required this.price, required this.stock, this.barcode});
   final int id;
   final String name;
   final double price;
+  final String? barcode;
   int stock;
 }
 
@@ -95,6 +97,7 @@ class _MmaxHomeState extends State<MmaxHome> {
             name: r['name'] as String,
             price: (r['price'] as num).toDouble(),
             stock: r['stock'] as int,
+            barcode: r['barcode'] as String?,
           )));
         customers
           ..clear()
@@ -176,6 +179,7 @@ class _MmaxHomeState extends State<MmaxHome> {
     final name = TextEditingController();
     final price = TextEditingController();
     final stock = TextEditingController(text: '1');
+    final barcode = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -184,6 +188,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم المادة')),
           TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
           TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
+          TextField(controller: barcode, keyboardType: TextInputType.text, decoration: const InputDecoration(labelText: 'الباركود (اختياري)')),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
@@ -198,15 +203,15 @@ class _MmaxHomeState extends State<MmaxHome> {
         _notify('تحقق من الاسم والسعر والكمية');
       } else {
         try {
-          final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock);
+          final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text);
           await AppDatabase.instance.logEvent('إضافة مادة', 'تمت إضافة المادة: ${name.text.trim()}');
-          if (mounted) setState(() => products.add(Product(id: id, name: name.text.trim(), price: parsedPrice, stock: parsedStock)));
+          if (mounted) setState(() => products.add(Product(id: id, name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim())));
         } catch (e) {
           _notify('تعذر حفظ المادة: $e');
         }
       }
     }
-    name.dispose(); price.dispose(); stock.dispose();
+    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose();
   }
 
 
@@ -214,12 +219,14 @@ class _MmaxHomeState extends State<MmaxHome> {
     final name = TextEditingController(text: product.name);
     final price = TextEditingController(text: product.price.toStringAsFixed(0));
     final stock = TextEditingController(text: product.stock.toString());
+    final barcode = TextEditingController(text: product.barcode ?? '');
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('تعديل المادة'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المادة')),
         TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
         TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
+        TextField(controller: barcode, decoration: const InputDecoration(labelText: 'الباركود (اختياري)')),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -233,14 +240,14 @@ class _MmaxHomeState extends State<MmaxHome> {
         _notify('تحقق من الاسم والسعر والكمية');
       } else {
         try {
-          await AppDatabase.instance.updateProduct(id: product.id, name: name.text.trim(), price: p, stock: q);
+          await AppDatabase.instance.updateProduct(id: product.id, name: name.text.trim(), price: p, stock: q, barcode: barcode.text);
           await AppDatabase.instance.logEvent('تعديل مادة', 'تم تعديل المادة: ${name.text.trim()}');
-          if (mounted) setState(() { final index = products.indexOf(product); products[index] = Product(id: product.id, name: name.text.trim(), price: p, stock: q); });
+          if (mounted) setState(() { final index = products.indexOf(product); products[index] = Product(id: product.id, name: name.text.trim(), price: p, stock: q, barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim()); });
           _notify('تم تحديث المادة');
         } catch (e) { _notify('تعذر تعديل المادة: $e'); }
       }
     }
-    name.dispose(); price.dispose(); stock.dispose();
+    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose();
   }
 
   Future<void> deleteProduct(Product product) async {
