@@ -49,6 +49,7 @@ class _MmaxHomeState extends State<MmaxHome> {
   int tab = 0;
   final products = <Product>[];
   final customers = <Customer>[];
+  final debts = <int, double>{};
   final cart = <Product, int>{};
   Customer? selectedCustomer;
   String productQuery = '';
@@ -75,6 +76,9 @@ class _MmaxHomeState extends State<MmaxHome> {
       final db = AppDatabase.instance;
       final productRows = await db.getProducts();
       final customerRows = await db.getCustomers();
+      final loadedCustomers = customerRows.map((r) => Customer(id: r['id'] as int, name: r['name'] as String, phone: (r['phone'] as String?) ?? '')).toList();
+      final loadedDebts = <int, double>{};
+      for (final customer in loadedCustomers) { loadedDebts[customer.id] = await db.customerDebt(customer.id); }
       if (!mounted) return;
       setState(() {
         products
@@ -87,11 +91,10 @@ class _MmaxHomeState extends State<MmaxHome> {
           )));
         customers
           ..clear()
-          ..addAll(customerRows.map((r) => Customer(
-            id: r['id'] as int,
-            name: r['name'] as String,
-            phone: (r['phone'] as String?) ?? '',
-          )));
+          ..addAll(loadedCustomers);
+        debts
+          ..clear()
+          ..addAll(loadedDebts);
         selectedCustomer = customers.isEmpty ? null : customers.first;
         loading = false;
       });
@@ -179,6 +182,88 @@ class _MmaxHomeState extends State<MmaxHome> {
       }
     }
     name.dispose(); phone.dispose();
+  }
+
+  Future<void> recordCustomerPayment(Customer customer) async {
+    final amountController = TextEditingController();
+    final noteController = TextEditingController();
+    final balance = debts[customer.id] ?? 0;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('تسديد من \${customer.name}'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('الدين المتبقي: \${balance.toStringAsFixed(0)} د.ع'),
+          TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'مبلغ التسديد (د.ع)')),
+          TextField(controller: noteController, decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تسجيل التسديد')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final amount = double.tryParse(amountController.text.trim());
+      if (amount == null || amount <= 0 || amount > balance) {
+        _notify('أدخل مبلغاً صحيحاً لا يتجاوز الدين المتبقي');
+      } else {
+        try {
+          await AppDatabase.instance.addCustomerPayment(customerId: customer.id, amount: amount, note: noteController.text.trim());
+          await _loadData();
+          if (mounted) _notify('تم تسجيل التسديد بنجاح');
+        } catch (e) { _notify('تعذر تسجيل التسديد: $e'); }
+      }
+    }
+    amountController.dispose();
+    noteController.dispose();
+  }
+
+  Future<void> showCustomerLedger(Customer customer) async {
+    final db = AppDatabase.instance;
+    final balance = await db.customerDebt(customer.id);
+    final invoices = await db.customerCreditInvoices(customer.id);
+    final payments = await db.customerPayments(customer.id);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('حساب \${customer.name}'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('الدين المتبقي: \${balance.toStringAsFixed(0)} د.ع', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: teal)),
+              const Divider(),
+              const Text('فواتير الآجل', style: TextStyle(fontWeight: FontWeight.bold)),
+              if (invoices.isEmpty) const Text('لا توجد فواتير آجلة'),
+              ...invoices.map((invoice) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text('فاتورة #\${invoice['id']}'),
+                subtitle: Text((invoice['created_at'] as String).replaceFirst('T', ' ').split('.').first),
+                trailing: Text('\${(invoice['total'] as num).toStringAsFixed(0)} د.ع'),
+              )),
+              const Divider(),
+              const Text('التسديدات', style: TextStyle(fontWeight: FontWeight.bold)),
+              if (payments.isEmpty) const Text('لا توجد تسديدات'),
+              ...payments.map((payment) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text('\${(payment['amount'] as num).toStringAsFixed(0)} د.ع'),
+                subtitle: Text((payment['created_at'] as String).replaceFirst('T', ' ').split('.').first),
+              )),
+            ],
+          )),
+        ),
+        actions: [
+          if (balance > 0) FilledButton.icon(onPressed: () { Navigator.pop(dialogContext); recordCustomerPayment(customer); }, icon: const Icon(Icons.payments), label: const Text('تسجيل تسديد')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق')),
+        ],
+      ),
+    );
   }
 
   void addToCart(Product product) {
@@ -385,24 +470,25 @@ class _MmaxHomeState extends State<MmaxHome> {
   }
 
   Widget buildAccounts() {
-    final visible = customers.where((c) => c.name.toLowerCase().contains(customerQuery.toLowerCase())).toList();
+    final visible = customers.where((c) => customerQuery == '__debt__' ? (debts[c.id] ?? 0) > 0 : c.name.toLowerCase().contains(customerQuery.toLowerCase())).toList();
     return Stack(children: [
       Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14, 16, 14, 8), child: Row(children: [
           Expanded(child: TextField(onChanged: (v) => setState(() => customerQuery = v), decoration: InputDecoration(hintText: 'ابحث باسم الزبون...', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(18))))),
           const SizedBox(width: 8),
-          OutlinedButton.icon(onPressed: () => _notify('قائمة المتأخرين ستتوفر بعد تطوير حسابات الديون'), icon: const Icon(Icons.warning_amber, color: Colors.orange), label: const Text('متأخرون')),
+          OutlinedButton.icon(onPressed: () => setState(() => customerQuery = customerQuery == '__debt__' ? '' : '__debt__'), icon: const Icon(Icons.warning_amber, color: Colors.orange), label: const Text('عليهم ديون')),
         ])),
         Expanded(child: visible.isEmpty || (visible.length == 1 && customers.length == 1)
-          ? const Center(child: Text('لا يوجد زبائن مطابقون. اضغط على "إضافة زبون" للبدء.', textAlign: TextAlign.center, style: TextStyle(fontSize: 17)))
+          ? Center(child: Text(customerQuery == '__debt__' ? 'لا توجد ديون مستحقة حالياً.' : 'لا يوجد زبائن مطابقون. اضغط على "إضافة زبون" للبدء.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17)))
           : ListView.builder(itemCount: visible.length, itemBuilder: (context, i) {
               final customer = visible[i];
               if (customers.isNotEmpty && customer.id == customers.first.id) return const SizedBox.shrink();
               return Card(child: ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: Text(customer.name),
-                subtitle: Text(customer.phone),
-                onTap: () => setState(() { selectedCustomer = customer; tab = 0; }),
+                subtitle: Text('${customer.phone.isEmpty ? 'بدون هاتف' : customer.phone}  •  الدين: ${(debts[customer.id] ?? 0).toStringAsFixed(0)} د.ع'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => showCustomerLedger(customer),
               ));
             })),
       ]),
