@@ -613,7 +613,9 @@ class _MmaxHomeState extends State<MmaxHome> {
           final d = DateTime.parse(e['event_date'] as String);
           return d.year == selected.year && d.month == selected.month && d.day == selected.day;
         }).toList();
-        return AlertDialog(
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
           title: const Text('تقويم المبيعات والاستحقاقات'),
           content: SizedBox(
             width: double.maxFinite,
@@ -624,13 +626,13 @@ class _MmaxHomeState extends State<MmaxHome> {
                 IconButton(onPressed: () async { month = DateTime(month.year, month.month + 1); selected = DateTime(month.year, month.month, 1); await loadMonth(); refresh(() {}); }, icon: const Icon(Icons.chevron_left)),
               ]),
               const Row(children: [
-                Expanded(child: Center(child: Text('السبت', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
-                Expanded(child: Center(child: Text('الأحد', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
-                Expanded(child: Center(child: Text('الاثنين', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: teal)))),
-                Expanded(child: Center(child: Text('الثلاثاء', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: teal)))),
-                Expanded(child: Center(child: Text('الأربعاء', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: teal)))),
-                Expanded(child: Center(child: Text('الخميس', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
-                Expanded(child: Center(child: Text('الجمعة', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
+                Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('السبت', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal))))),
+                Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الأحد', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal))))),
+                Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الاثنين', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal))))),
+                Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الثلاثاء', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal))))),
+                Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الأربعاء', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal))))),
+                Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الخميس', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal))))),
+                Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الجمعة', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal))))),
               ]),
               const SizedBox(height: 6),
               GridView.builder(
@@ -669,6 +671,7 @@ class _MmaxHomeState extends State<MmaxHome> {
             ]),
           ),
           actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق'))],
+          ),
         );
       }),
     );
