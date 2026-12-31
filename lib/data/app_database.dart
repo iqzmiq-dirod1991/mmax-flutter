@@ -11,7 +11,7 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), created_at TEXT NOT NULL)');
@@ -20,6 +20,8 @@ class AppDatabase {
         await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+        await db.execute('CREATE TABLE installments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, installment_no INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), paid_amount REAL NOT NULL DEFAULT 0, due_date TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
+        await db.execute('CREATE INDEX idx_installments_customer_due ON installments(customer_id, due_date)');
         await db.insert('customers', {'name': 'زبون نقدي عام', 'phone': '', 'created_at': DateTime.now().toIso8601String()});
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -29,6 +31,10 @@ class AppDatabase {
         if (oldVersion < 3) {
           await db.execute('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)');
           await db.execute('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+        }
+        if (oldVersion < 4) {
+          await db.execute('CREATE TABLE installments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, installment_no INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), paid_amount REAL NOT NULL DEFAULT 0, due_date TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
+          await db.execute('CREATE INDEX idx_installments_customer_due ON installments(customer_id, due_date)');
         }
       },
     );
@@ -109,6 +115,45 @@ class AppDatabase {
     });
   }
 
+
+
+  Future<List<Map<String, Object?>>> customerInstallments(int customerId) async {
+    final db = await database;
+    return db.query('installments', where: 'customer_id = ?', whereArgs: [customerId], orderBy: 'due_date ASC, installment_no ASC');
+  }
+
+  Future<void> createInstallmentSchedule({required int customerId, required int count, required DateTime firstDueDate}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final debtRows = await txn.rawQuery("SELECT COALESCE((SELECT SUM(total) FROM invoices WHERE customer_id = ? AND payment_type = 'credit'),0) - COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id = ?),0) AS balance", [customerId, customerId]);
+      final balance = ((debtRows.first['balance'] as num?) ?? 0).toDouble();
+      final scheduledRows = await txn.rawQuery('SELECT COALESCE(SUM(amount - paid_amount),0) AS remaining FROM installments WHERE customer_id = ?', [customerId]);
+      final scheduled = ((scheduledRows.first['remaining'] as num?) ?? 0).toDouble();
+      final unscheduled = balance - scheduled;
+      if (count < 1 || count > 60 || unscheduled <= 0.009) throw StateError('لا يوجد دين غير مجدول أو عدد الأقساط غير صحيح');
+      final part = unscheduled / count;
+      for (var i = 0; i < count; i++) {
+        final due = DateTime(firstDueDate.year, firstDueDate.month + i, firstDueDate.day);
+        await txn.insert('installments', {'customer_id': customerId, 'installment_no': i + 1, 'amount': i == count - 1 ? unscheduled - (part * (count - 1)) : part, 'paid_amount': 0, 'due_date': due.toIso8601String(), 'created_at': DateTime.now().toIso8601String()});
+      }
+    });
+  }
+
+  Future<void> payInstallment({required int installmentId, required int customerId, required double amount}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('installments', where: 'id = ? AND customer_id = ?', whereArgs: [installmentId, customerId], limit: 1);
+      if (rows.isEmpty) throw StateError('القسط غير موجود');
+      final row = rows.first;
+      final remaining = (row['amount'] as num).toDouble() - (row['paid_amount'] as num).toDouble();
+      if (amount <= 0 || amount > remaining + 0.0001) throw StateError('مبلغ التسديد أكبر من المتبقي للقسط');
+      final debtRows = await txn.rawQuery("SELECT COALESCE((SELECT SUM(total) FROM invoices WHERE customer_id = ? AND payment_type = 'credit'),0) - COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id = ?),0) AS balance", [customerId, customerId]);
+      final debt = ((debtRows.first['balance'] as num?) ?? 0).toDouble();
+      if (amount > debt + 0.0001) throw StateError('مبلغ التسديد أكبر من الدين الكلي');
+      await txn.update('installments', {'paid_amount': (row['paid_amount'] as num).toDouble() + amount}, where: 'id = ?', whereArgs: [installmentId]);
+      await txn.insert('customer_payments', {'customer_id': customerId, 'amount': amount, 'note': 'تسديد القسط رقم ' + (row['installment_no'] as int).toString(), 'created_at': DateTime.now().toIso8601String()});
+    });
+  }
 
   Future<Map<String, double>> salesSummary() async {
     final db = await database;
