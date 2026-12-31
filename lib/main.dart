@@ -1082,6 +1082,46 @@ class _MmaxHomeState extends State<MmaxHome> {
     );
   }
 
+  Future<void> showMainMenu() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('القائمة الرئيسية', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                const Text('التقارير والإدارة', style: TextStyle(color: teal, fontWeight: FontWeight.bold)),
+                ListTile(leading: const Icon(Icons.bar_chart), title: const Text('التقارير المالية'), onTap: () { Navigator.pop(sheetContext); showReports(); }),
+                ListTile(leading: const Icon(Icons.calendar_month), title: const Text('التقويم والاستحقاقات'), onTap: () { Navigator.pop(sheetContext); showCalendar(); }),
+                ListTile(leading: const Icon(Icons.lock_clock), title: const Text('إقفال القسم الحالي'), onTap: () { Navigator.pop(sheetContext); showMonthlyCloseDialog(); }),
+                ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('أرشيف الإقفالات'), onTap: () { Navigator.pop(sheetContext); showMonthlyArchive(); }),
+                const Divider(),
+                const Text('النسخ والسجلات', style: TextStyle(color: teal, fontWeight: FontWeight.bold)),
+                ListTile(leading: const Icon(Icons.backup_outlined), title: const Text('إنشاء نسخة احتياطية'), onTap: () { Navigator.pop(sheetContext); backupDatabase(); }),
+                ListTile(leading: const Icon(Icons.restore), title: const Text('استعادة نسخة احتياطية'), onTap: () { Navigator.pop(sheetContext); restoreDatabase(); }),
+                ListTile(leading: const Icon(Icons.history), title: const Text('سجل العمليات'), onTap: () { Navigator.pop(sheetContext); showAuditLog(); }),
+                const Divider(),
+                const Text('الإعدادات', style: TextStyle(color: teal, fontWeight: FontWeight.bold)),
+                ListTile(leading: const Icon(Icons.store_outlined), title: const Text('بيانات المحل'), onTap: () { Navigator.pop(sheetContext); showSettings(); }),
+                ListTile(leading: const Icon(Icons.palette_outlined), title: const Text('لون الواجهة وحجم الخط'), onTap: () { Navigator.pop(sheetContext); showAppearanceSettings(); }),
+                if (tab == 1)
+                  ListTile(leading: const Icon(Icons.print_outlined), title: const Text('طباعة قائمة المخزون A4'), onTap: () { Navigator.pop(sheetContext); printA4Inventory(); }),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -1093,13 +1133,15 @@ class _MmaxHomeState extends State<MmaxHome> {
           toolbarHeight: 76,
           title: Text(storeName, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600)),
           actions: [
-            IconButton(tooltip: 'التقويم', onPressed: showCalendar, icon: const Icon(Icons.calendar_month)),
-            IconButton(tooltip: 'بيانات المحل', onPressed: showSettings, icon: const Icon(Icons.store_outlined)),
-            IconButton(tooltip: 'تخصيص الواجهة', onPressed: showAppearanceSettings, icon: const Icon(Icons.tune)),
-            IconButton(tooltip: 'التقارير', onPressed: showReports, icon: const Icon(Icons.bar_chart)),
-            PopupMenuButton<String>(tooltip: 'الإقفال والأرشيف', icon: const Icon(Icons.archive_outlined), onSelected: (v) { if (v == 'close') showMonthlyCloseDialog(); if (v == 'archive') showMonthlyArchive(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'close', child: Text('إقفال القسم الحالي')), PopupMenuItem(value: 'archive', child: Text('أرشيف الإقفالات'))]),
-            PopupMenuButton<String>(tooltip: 'النسخ الاحتياطي', icon: const Icon(Icons.backup), onSelected: (v) { if (v == 'backup') backupDatabase(); if (v == 'restore') restoreDatabase(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'backup', child: Text('إنشاء نسخة احتياطية')), PopupMenuItem(value: 'restore', child: Text('استعادة نسخة احتياطية'))]),
-            IconButton(tooltip: 'السجل', onPressed: showAuditLog, icon: const Icon(Icons.history)),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: TextButton.icon(
+                onPressed: showMainMenu,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                icon: const Icon(Icons.menu_open),
+                label: const Text('القائمة', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
           ],
         ),
         body: loading
