@@ -597,6 +597,52 @@ class _MmaxHomeState extends State<MmaxHome> {
   }
 
 
+  Future<void> scanBarcode() async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('مسح باركود المادة'),
+        content: SizedBox(
+          width: 320,
+          height: 360,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: MobileScanner(
+              onDetect: (capture) {
+                final value = capture.barcodes
+                    .map((barcode) => barcode.rawValue)
+                    .firstWhere((value) => value != null && value.trim().isNotEmpty, orElse: () => null);
+                if (value != null && Navigator.of(dialogContext).canPop()) {
+                  Navigator.of(dialogContext).pop(value.trim());
+                }
+              },
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+        ],
+      ),
+    );
+    if (code == null || !mounted) return;
+    final matches = products.where((product) => product.barcode == code).toList();
+    if (matches.isEmpty) {
+      setState(() => productQuery = code);
+      _notify('هذا الباركود غير مسجل. أضفه للمادة من المخازن أولاً.');
+      return;
+    }
+    final product = matches.first;
+    if (product.stock <= 0) {
+      _notify('المادة غير متوفرة حالياً في المخزن');
+      return;
+    }
+    setState(() {
+      cart[product] = (cart[product] ?? 0) + 1;
+      productQuery = '';
+    });
+    _notify('تمت إضافة ${product.name} إلى الفاتورة');
+  }
+
   Future<void> showCalendar() async {
     var month = DateTime(DateTime.now().year, DateTime.now().month);
     var selected = DateTime.now();
@@ -721,14 +767,14 @@ class _MmaxHomeState extends State<MmaxHome> {
   }
 
   Widget buildCashier() {
-    final visible = products.where((p) => p.name.toLowerCase().contains(productQuery.toLowerCase()) && p.stock > 0).toList();
+    final visible = products.where((p) => (p.name.toLowerCase().contains(productQuery.toLowerCase()) || (p.barcode ?? '').contains(productQuery.trim())) && p.stock > 0).toList();
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
         child: Row(children: [
           Expanded(child: OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size(0, 56), foregroundColor: ink, side: const BorderSide(color: Colors.black54)),
-            onPressed: () => _notify('ماسح الباركود قيد الربط'),
+            onPressed: scanBarcode,
             icon: const Icon(Icons.qr_code_scanner),
             label: const Text('امسح الباركود...', overflow: TextOverflow.ellipsis),
           )),
@@ -810,7 +856,7 @@ class _MmaxHomeState extends State<MmaxHome> {
   }
 
   Widget buildInventory() {
-    final visible = products.where((p) => p.name.toLowerCase().contains(productQuery.toLowerCase())).toList();
+    final visible = products.where((p) => p.name.toLowerCase().contains(productQuery.toLowerCase()) || (p.barcode ?? '').contains(productQuery.trim())).toList();
     return Stack(children: [
       Column(children: [
         Padding(padding: const EdgeInsets.all(16), child: TextField(
