@@ -238,8 +238,8 @@ class _MmaxHomeState extends State<MmaxHome> {
       final wholesaleValue = double.tryParse(wholesale.text.trim()) ?? 0;
       final specialValue = double.tryParse(special.text.trim()) ?? 0;
       final costValue = double.tryParse(cost.text.trim()) ?? 0;
-      if (name.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0 || wholesaleValue < 0 || specialValue < 0 || costValue < 0) {
-        _notify('تحقق من الاسم والسعر والكمية');
+      if (name.text.trim().isEmpty || barcode.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0 || wholesaleValue < 0 || specialValue < 0 || costValue < 0) {
+        _notify('تحقق من الاسم والباركود والأسعار والكمية');
       } else {
         try {
           final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text, wholesalePrice: wholesaleValue, specialPrice: specialValue, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim(), costPrice: costValue);
@@ -964,7 +964,7 @@ class _MmaxHomeState extends State<MmaxHome> {
               return Card(child: ListTile(
                 leading: const Icon(Icons.inventory_2_outlined),
                 title: Text(product.name),
-                subtitle: Text('الكمية: ${product.stock}${product.stock <= 5 ? ' • مخزون منخفض' : ''}', style: TextStyle(color: product.stock <= 5 ? Colors.deepOrange : null)),
+                subtitle: Text('الكمية: ${product.stock}${product.stock <= 5 ? ' • مخزون منخفض' : ''}${product.expiryDate == null ? '' : ' • الصلاحية: ${product.expiryDate}'}', style: TextStyle(color: product.stock <= 5 ? Colors.deepOrange : null)),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('${product.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)), PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') editProduct(product); if (v == 'delete') deleteProduct(product); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('تعديل')), PopupMenuItem(value: 'delete', child: Text('حذف'))])]),
                 onTap: () => editProduct(product),
               ));
