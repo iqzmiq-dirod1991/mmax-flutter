@@ -12,6 +12,10 @@ class AppDatabase {
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
       version: 7,
+      onConfigure: (db) async {
+        // Enforce declared foreign-key relationships on every connection.
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
       onCreate: (db, version) async {
         await db.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', price_category TEXT NOT NULL DEFAULT 'مفرد', credit_limit REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)");
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), barcode TEXT, wholesale_price REAL NOT NULL DEFAULT 0, special_price REAL NOT NULL DEFAULT 0, expiry_date TEXT, cost_price REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
@@ -114,14 +118,29 @@ class AppDatabase {
   }
 
   Future<void> completeSale({required int? customerId, required double total, required double discount, required String paymentType, required List<Map<String, Object?>> items}) async {
+    if (!total.isFinite || total < 0 || !discount.isFinite || discount < 0) {
+      throw StateError('قيمة الفاتورة أو الخصم غير صحيحة');
+    }
+    if (paymentType != 'cash' && paymentType != 'credit') {
+      throw StateError('نوع الدفع غير صحيح');
+    }
+    if (items.isEmpty) throw StateError('لا يمكن حفظ فاتورة فارغة');
+
     final db = await database;
     await db.transaction((txn) async {
       for (final item in items) {
         final id = item['product_id'] as int;
         final quantity = item['quantity'] as int;
+        if (quantity <= 0) throw StateError('كمية المادة يجب أن تكون أكبر من صفر');
         final rows = await txn.query('products', columns: ['stock'], where: 'id = ?', whereArgs: [id], limit: 1);
         if (rows.isEmpty || (rows.first['stock'] as int) < quantity) {
           throw StateError('الكمية المتوفرة غير كافية للمادة ' + (item['product_name'] as String));
+        }
+        final unitPrice = (item['unit_price'] as num).toDouble();
+        final lineTotal = (item['line_total'] as num).toDouble();
+        final costPrice = ((item['cost_price'] as num?) ?? 0).toDouble();
+        if (!unitPrice.isFinite || unitPrice < 0 || !lineTotal.isFinite || lineTotal < 0 || !costPrice.isFinite || costPrice < 0) {
+          throw StateError('بيانات سعر المادة غير صحيحة');
         }
       }
       final invoiceId = await txn.insert('invoices', {
@@ -134,7 +153,11 @@ class AppDatabase {
           'product_name': item['product_name'], 'quantity': item['quantity'],
           'unit_price': item['unit_price'], 'line_total': item['line_total'], 'cost_price': item['cost_price'] ?? 0,
         });
-        await txn.rawUpdate('UPDATE products SET stock = stock - ? WHERE id = ?', [item['quantity'], item['product_id']]);
+        final changed = await txn.rawUpdate(
+          'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+          [item['quantity'], item['product_id'], item['quantity']],
+        );
+        if (changed != 1) throw StateError('تغير المخزون أثناء إتمام البيع؛ أعد المحاولة');
       }
     });
   }
