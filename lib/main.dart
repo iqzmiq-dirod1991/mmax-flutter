@@ -124,7 +124,8 @@ class _MmaxHomeState extends State<MmaxHome> {
     }
   }
 
-  double get subtotal => cart.entries.fold(0, (s, e) => s + e.key.price * e.value);
+  double unitPrice(Product p) => priceType == 'جملة' && p.wholesalePrice > 0 ? p.wholesalePrice : priceType == 'خاص' && p.specialPrice > 0 ? p.specialPrice : p.price;
+  double get subtotal => cart.entries.fold(0, (s, e) => s + unitPrice(e.key) * e.value);
   double get discount => double.tryParse(discountController.text) ?? 0;
   double get total => (subtotal - discount).clamp(0, double.infinity).toDouble();
 
@@ -595,8 +596,8 @@ class _MmaxHomeState extends State<MmaxHome> {
         'product_id': e.key.id,
         'product_name': e.key.name,
         'quantity': e.value,
-        'unit_price': e.key.price,
-        'line_total': e.key.price * e.value,
+        'unit_price': unitPrice(e.key),
+        'line_total': unitPrice(e.key) * e.value,
       }).toList();
       await AppDatabase.instance.completeSale(
         customerId: selectedCustomer?.id,
@@ -812,12 +813,12 @@ class _MmaxHomeState extends State<MmaxHome> {
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'الزبون', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
             items: customers.map((c) => DropdownMenuItem(value: c, child: Text(c.name, overflow: TextOverflow.ellipsis))).toList(),
-            onChanged: (c) => setState(() => selectedCustomer = c),
+            onChanged: (c) => setState(() { selectedCustomer = c; if (c != null) priceType = c.priceCategory; }),
           )),
           const SizedBox(width: 8),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size(74, 56), backgroundColor: pale, foregroundColor: ink),
-            onPressed: () => setState(() => priceType = priceType == 'مفرد' ? 'جملة' : 'مفرد'),
+            onPressed: () => setState(() => priceType = priceType == 'مفرد' ? 'جملة' : priceType == 'جملة' ? 'خاص' : 'مفرد'),
             child: Text('السعر: $priceType'),
           ),
         ]),
@@ -841,7 +842,7 @@ class _MmaxHomeState extends State<MmaxHome> {
               title: Text(product.name),
               subtitle: Text('المتوفر: ${product.stock}'),
               leading: const Icon(Icons.inventory_2_outlined),
-              trailing: Text('${product.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
+              trailing: Text('${unitPrice(product).toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
               onTap: () => addToCart(product),
             ));
           },
@@ -856,7 +857,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           else ...cart.entries.map((entry) => ListTile(
             dense: true,
             title: Text(entry.key.name),
-            subtitle: Text('${entry.value} × ${entry.key.price.toStringAsFixed(0)} د.ع'),
+            subtitle: Text('${entry.value} × ${unitPrice(entry.key).toStringAsFixed(0)} د.ع'),
             trailing: IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: () => setState(() { if (entry.value <= 1) { cart.remove(entry.key); } else { cart[entry.key] = entry.value - 1; } })),
           )),
           Padding(
