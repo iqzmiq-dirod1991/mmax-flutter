@@ -604,7 +604,7 @@ class _MmaxHomeState extends State<MmaxHome> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) {
-        final firstWeekday = DateTime(month.year, month.month, 1).weekday % 7;
+        // Saturday is the first column; Dart weekday values are Monday=1 through Sunday=7.\n        final firstWeekday = (DateTime(month.year, month.month, 1).weekday + 1) % 7;\n        const monthNames = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];\n        final monthTitle = monthNames[month.month - 1];
         final days = DateTime(month.year, month.month + 1, 0).day;
         final dayEvents = events.where((e) {
           final d = DateTime.parse(e['event_date'] as String);
@@ -617,14 +617,17 @@ class _MmaxHomeState extends State<MmaxHome> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 IconButton(onPressed: () async { month = DateTime(month.year, month.month - 1); selected = DateTime(month.year, month.month, 1); await loadMonth(); refresh(() {}); }, icon: const Icon(Icons.chevron_right)),
-                Text('${month.year}/${month.month.toString().padLeft(2, '0')}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                Text('$monthTitle ${month.year}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: teal)),
                 IconButton(onPressed: () async { month = DateTime(month.year, month.month + 1); selected = DateTime(month.year, month.month, 1); await loadMonth(); refresh(() {}); }, icon: const Icon(Icons.chevron_left)),
               ]),
               const Row(children: [
-                Expanded(child: Center(child: Text('أحد'))), Expanded(child: Center(child: Text('اثنين'))),
-                Expanded(child: Center(child: Text('ثلاثاء'))), Expanded(child: Center(child: Text('أربعاء'))),
-                Expanded(child: Center(child: Text('خميس'))), Expanded(child: Center(child: Text('جمعة'))),
-                Expanded(child: Center(child: Text('سبت'))),
+                Expanded(child: Center(child: Text('السبت', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
+                Expanded(child: Center(child: Text('الأحد', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
+                Expanded(child: Center(child: Text('الاثنين', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: teal)))),
+                Expanded(child: Center(child: Text('الثلاثاء', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: teal)))),
+                Expanded(child: Center(child: Text('الأربعاء', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: teal)))),
+                Expanded(child: Center(child: Text('الخميس', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
+                Expanded(child: Center(child: Text('الجمعة', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: teal)))),
               ]),
               const SizedBox(height: 6),
               GridView.builder(
@@ -650,7 +653,7 @@ class _MmaxHomeState extends State<MmaxHome> {
                 },
               ),
               const Divider(),
-              Align(alignment: Alignment.centerRight, child: Text('أحداث ${selected.year}/${selected.month.toString().padLeft(2, '0')}/${selected.day.toString().padLeft(2, '0')}', style: const TextStyle(fontWeight: FontWeight.bold))),
+              Align(alignment: Alignment.centerRight, child: Text('أحداث يوم ${selected.day} ${monthNames[selected.month - 1]} ${selected.year}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: teal))),
               Flexible(child: dayEvents.isEmpty
                 ? const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد أحداث في هذا اليوم'))
                 : ListView(shrinkWrap: true, children: dayEvents.map((e) => ListTile(
