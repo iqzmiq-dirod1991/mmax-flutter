@@ -13,7 +13,7 @@ class AppDatabase {
       p.join(root, 'mmax_local.db'),
       version: 7,
       onCreate: (db, version) async {
-        await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", price_category TEXT NOT NULL DEFAULT 'مفرد', credit_limit REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
+        await db.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', price_category TEXT NOT NULL DEFAULT 'مفرد', credit_limit REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)");
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), barcode TEXT, wholesale_price REAL NOT NULL DEFAULT 0, special_price REAL NOT NULL DEFAULT 0, expiry_date TEXT, cost_price REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
         await db.execute('CREATE UNIQUE INDEX idx_products_barcode ON products(barcode) WHERE barcode IS NOT NULL AND barcode != ""');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, total REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, payment_type TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
@@ -285,7 +285,7 @@ class AppDatabase {
   }
 
 
-  Future<void> updateProduct({required int id, required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate}) async {
+  Future<void> updateProduct({required int id, required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate, double costPrice = 0}) async {
     final db = await database;
     final code = barcode?.trim();
     await db.update('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'wholesale_price': wholesalePrice, 'special_price': specialPrice, 'expiry_date': expiryDate, 'cost_price': costPrice}, where: 'id = ?', whereArgs: [id]);
