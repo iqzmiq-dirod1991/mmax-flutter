@@ -194,6 +194,7 @@ class _MmaxHomeState extends State<MmaxHome> {
       } else {
         try {
           final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock);
+          await AppDatabase.instance.logEvent('إضافة مادة', 'تمت إضافة المادة: ${name.text.trim()}');
           if (mounted) setState(() => products.add(Product(id: id, name: name.text.trim(), price: parsedPrice, stock: parsedStock)));
         } catch (e) {
           _notify('تعذر حفظ المادة: $e');
@@ -311,6 +312,7 @@ class _MmaxHomeState extends State<MmaxHome> {
     if (ok == true && name.text.trim().isNotEmpty) {
       try {
         final id = await AppDatabase.instance.insertCustomer(name: name.text.trim(), phone: phone.text.trim());
+        await AppDatabase.instance.logEvent('إضافة زبون', 'تمت إضافة الزبون: ${name.text.trim()}');
         if (mounted) {
           setState(() {
             final customer = Customer(id: id, name: name.text.trim(), phone: phone.text.trim());
@@ -351,6 +353,7 @@ class _MmaxHomeState extends State<MmaxHome> {
       } else {
         try {
           await AppDatabase.instance.addCustomerPayment(customerId: customer.id, amount: amount, note: noteController.text.trim());
+          await AppDatabase.instance.logEvent('تسديد دين', 'الزبون: ${customer.name} - المبلغ: ${amount.toStringAsFixed(0)} د.ع');
           await _loadData();
           if (mounted) _notify('تم تسجيل التسديد بنجاح');
         } catch (e) { _notify('تعذر تسجيل التسديد: $e'); }
@@ -444,6 +447,7 @@ class _MmaxHomeState extends State<MmaxHome> {
         paymentType: credit ? 'credit' : 'cash',
         items: items,
       );
+      await AppDatabase.instance.logEvent('إتمام بيع', 'فاتورة ${credit ? 'آجلة' : 'نقدية'} - الإجمالي: ${total.toStringAsFixed(0)} د.ع');
       await _loadData();
       if (!mounted) return;
       setState(() {
