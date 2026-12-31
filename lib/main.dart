@@ -214,11 +214,32 @@ class _MmaxHomeState extends State<MmaxHome> {
               if(option=='اليوم'){final n=DateTime.now();a=DateTime(n.year,n.month,n.day);b=a.add(const Duration(days:1));}
               if(option=='هذا الشهر'){final n=DateTime.now();a=DateTime(n.year,n.month,1);b=DateTime(n.year,n.month+1,1);}
               if(option=='اختر فترة'){
-                final picked=await showDateRangePicker(context:dialogContext,firstDate:DateTime(2020),lastDate:DateTime(2100),initialDateRange:DateTimeRange(start:DateTime.now().subtract(const Duration(days:6)),end:DateTime.now()));
-                if(picked==null)return;a=picked.start;b=picked.end.add(const Duration(days:1));
+                final today=DateTime.now();
+                final picked=await showDateRangePicker(
+                  context: context,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2100),
+                  initialDateRange: DateTimeRange(
+                    start: DateTime(today.year,today.month,today.day).subtract(const Duration(days:6)),
+                    end: DateTime(today.year,today.month,today.day),
+                  ),
+                  helpText: 'حدد فترة التقرير',
+                  saveText: 'تطبيق',
+                  cancelText: 'إلغاء',
+                );
+                if(picked==null || !dialogContext.mounted)return;
+                a=DateTime(picked.start.year,picked.start.month,picked.start.day);
+                b=DateTime(picked.end.year,picked.end.month,picked.end.day).add(const Duration(days:1));
               }
-              final result=await AppDatabase.instance.salesSummaryPeriod(start:a,end:b);
-              refresh(() { period=option; start=a; end=b; summary=result; });
+              try {
+                final result=await AppDatabase.instance.salesSummaryPeriod(start:a,end:b);
+                if(!dialogContext.mounted)return;
+                refresh(() { period=option; start=a; end=b; summary=result; });
+              } catch(e) {
+                if(dialogContext.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تحديث التقرير: $e')));
+                }
+              }
             })
         ]),
         const SizedBox(height:8),
