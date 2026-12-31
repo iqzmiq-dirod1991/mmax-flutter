@@ -112,6 +112,15 @@ class AppDatabase {
         throw StateError('مبلغ التسديد أكبر من الدين المتبقي أو غير صحيح');
       }
       await txn.insert('customer_payments', {'customer_id': customerId, 'amount': amount, 'note': note, 'created_at': DateTime.now().toIso8601String()});
+      var unapplied = amount;
+      final schedules = await txn.query('installments', where: 'customer_id = ? AND amount > paid_amount', whereArgs: [customerId], orderBy: 'due_date ASC, installment_no ASC');
+      for (final installment in schedules) {
+        if (unapplied <= 0.0001) break;
+        final left = (installment['amount'] as num).toDouble() - (installment['paid_amount'] as num).toDouble();
+        final applied = unapplied < left ? unapplied : left;
+        await txn.update('installments', {'paid_amount': (installment['paid_amount'] as num).toDouble() + applied}, where: 'id = ?', whereArgs: [installment['id']]);
+        unapplied -= applied;
+      }
     });
   }
 
@@ -133,7 +142,7 @@ class AppDatabase {
       if (count < 1 || count > 60 || unscheduled <= 0.009) throw StateError('لا يوجد دين غير مجدول أو عدد الأقساط غير صحيح');
       final part = unscheduled / count;
       for (var i = 0; i < count; i++) {
-        final due = DateTime(firstDueDate.year, firstDueDate.month + i, firstDueDate.day);
+        final targetMonth = DateTime(firstDueDate.year, firstDueDate.month + i, 1);\n        final lastDay = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;\n        final due = DateTime(targetMonth.year, targetMonth.month, firstDueDate.day > lastDay ? lastDay : firstDueDate.day);
         await txn.insert('installments', {'customer_id': customerId, 'installment_no': i + 1, 'amount': i == count - 1 ? unscheduled - (part * (count - 1)) : part, 'paid_amount': 0, 'due_date': due.toIso8601String(), 'created_at': DateTime.now().toIso8601String()});
       }
     });
@@ -153,6 +162,24 @@ class AppDatabase {
       await txn.update('installments', {'paid_amount': (row['paid_amount'] as num).toDouble() + amount}, where: 'id = ?', whereArgs: [installmentId]);
       await txn.insert('customer_payments', {'customer_id': customerId, 'amount': amount, 'note': 'تسديد القسط رقم ' + (row['installment_no'] as int).toString(), 'created_at': DateTime.now().toIso8601String()});
     });
+  }
+
+
+  Future<List<Map<String, Object?>>> calendarEvents({required DateTime start, required DateTime end}) async {
+    final db = await database;
+    final from = start.toIso8601String();
+    final until = end.toIso8601String();
+    final invoices = await db.rawQuery(
+      "SELECT invoices.created_at AS event_date, 'invoice' AS event_type, 'فاتورة #' || invoices.id AS title, printf('%.0f د.ع • %s', invoices.total, CASE WHEN invoices.payment_type='credit' THEN 'آجل' ELSE 'نقدي' END) AS details FROM invoices WHERE invoices.created_at >= ? AND invoices.created_at < ?",
+      [from, until],
+    );
+    final installments = await db.rawQuery(
+      "SELECT installments.due_date AS event_date, 'installment' AS event_type, 'قسط رقم ' || installments.installment_no || ' • ' || customers.name AS title, printf('المتبقي: %.0f د.ع', installments.amount - installments.paid_amount) AS details FROM installments JOIN customers ON customers.id = installments.customer_id WHERE installments.due_date >= ? AND installments.due_date < ? AND installments.amount > installments.paid_amount",
+      [from, until],
+    );
+    final combined = <Map<String, Object?>>[...invoices, ...installments];
+    combined.sort((a, b) => (a['event_date'] as String).compareTo(b['event_date'] as String));
+    return combined;
   }
 
   Future<Map<String, double>> salesSummary() async {
