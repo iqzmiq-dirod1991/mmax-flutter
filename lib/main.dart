@@ -370,36 +370,56 @@ class _MmaxHomeState extends State<MmaxHome> {
   Future<void> addCustomer() async {
     final name = TextEditingController();
     final phone = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('إضافة زبون'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم الزبون')),
-          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (ok == true && name.text.trim().isNotEmpty) {
-      try {
-        final id = await AppDatabase.instance.insertCustomer(name: name.text.trim(), phone: phone.text.trim());
-        await AppDatabase.instance.logEvent('إضافة زبون', 'تمت إضافة الزبون: ${name.text.trim()}');
-        if (mounted) {
-          setState(() {
-            final customer = Customer(id: id, name: name.text.trim(), phone: phone.text.trim());
-            customers.add(customer);
-            selectedCustomer = customer;
-          });
-        }
-      } catch (e) {
-        _notify('تعذر حفظ الزبون: $e');
-      }
+    final limit = TextEditingController(text: '500000');
+    String category = 'مفرد';
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('إضافة زبون جديد'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم الزبون *')),
+        DropdownButtonFormField<String>(value: category, decoration: const InputDecoration(labelText: 'فئة السعر'), items: const ['مفرد','جملة','خاص'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(), onChanged:(v)=>refresh(()=>category=v??'مفرد')),
+        TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
+        TextField(controller: limit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سقف الدين المسموح (د.ع)')),
+      ]),
+      actions: [TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ الزبون'))],
+    )));
+    if(ok==true){
+      final cap=double.tryParse(limit.text.trim());
+      if(name.text.trim().isEmpty||cap==null||cap<0){_notify('تحقق من الاسم وسقف الدين');}
+      else try{
+        final id=await AppDatabase.instance.insertCustomer(name:name.text.trim(),phone:phone.text.trim(),priceCategory:category,creditLimit:cap);
+        await AppDatabase.instance.logEvent('إضافة زبون','تمت إضافة الزبون: ${name.text.trim()}');
+        if(mounted){final customer=Customer(id:id,name:name.text.trim(),phone:phone.text.trim(),priceCategory:category,creditLimit:cap);setState(()=>customers.add(customer));}
+      }catch(err){_notify('تعذر حفظ الزبون: $err');}
     }
-    name.dispose(); phone.dispose();
+    name.dispose();phone.dispose();limit.dispose();
+  }
+
+  Future<void> editCustomer(Customer customer) async {
+    final name=TextEditingController(text:customer.name);
+    final phone=TextEditingController(text:customer.phone);
+    final limit=TextEditingController(text:customer.creditLimit.toStringAsFixed(0));
+    String category=customer.priceCategory;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(
+      title:Text('تعديل الزبون: ${customer.name}'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:name,decoration:const InputDecoration(labelText:'اسم الزبون *')),
+        DropdownButtonFormField<String>(value:category,decoration:const InputDecoration(labelText:'فئة السعر'),items:const ['مفرد','جملة','خاص'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>refresh(()=>category=v??'مفرد')),
+        TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف')),
+        TextField(controller:limit,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'سقف الدين المسموح (د.ع)')),
+        Text('الرصيد الحالي: ${(debts[customer.id]??0).toStringAsFixed(0)} د.ع'),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ التعديلات'))],
+    )));
+    if(ok==true){
+      final cap=double.tryParse(limit.text.trim());
+      if(name.text.trim().isEmpty||cap==null||cap<0){_notify('تحقق من الاسم وسقف الدين');}
+      else try{
+        await AppDatabase.instance.updateCustomer(id:customer.id,name:name.text.trim(),phone:phone.text.trim(),priceCategory:category,creditLimit:cap);
+        await AppDatabase.instance.logEvent('تعديل زبون','تم تعديل بيانات الزبون: ${name.text.trim()}');
+        if(mounted)setState(()=>customers[customers.indexOf(customer)]=Customer(id:customer.id,name:name.text.trim(),phone:phone.text.trim(),priceCategory:category,creditLimit:cap));
+      }catch(err){_notify('تعذر تعديل الزبون: $err');}
+    }
+    name.dispose();phone.dispose();limit.dispose();
   }
 
   Future<void> recordCustomerPayment(Customer customer) async {
@@ -930,7 +950,7 @@ class _MmaxHomeState extends State<MmaxHome> {
                 leading: const Icon(Icons.person_outline),
                 title: Text(customer.name),
                 subtitle: Text('${customer.phone.isEmpty ? 'بدون هاتف' : customer.phone}  •  الدين: ${(debts[customer.id] ?? 0).toStringAsFixed(0)} د.ع'),
-                trailing: const Icon(Icons.chevron_left),
+                trailing: PopupMenuButton<String>(onSelected:(v){if(v=='edit')editCustomer(customer);if(v=='ledger')showCustomerLedger(customer);},itemBuilder:(_)=>const [PopupMenuItem(value:'ledger',child:Text('كشف الحساب')),PopupMenuItem(value:'edit',child:Text('تعديل الزبون'))]),
                 onTap: () => showCustomerLedger(customer),
               ));
             })),
