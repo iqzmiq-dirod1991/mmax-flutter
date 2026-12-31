@@ -137,6 +137,46 @@ class _MmaxHomeState extends State<MmaxHome> {
   }
 
 
+  Future<void> showMonthlyCloseDialog() async {
+    const sections = ['الكاشير', 'المخازن', 'الحسابات'];
+    var section = sections[tab];
+    final now = DateTime.now();
+    final year = now.year;
+    final month = now.month;
+    var preview = await AppDatabase.instance.monthlyClosurePreview(section, year, month);
+    if (!mounted) return;
+    String fmt(Object? value) => value is num ? value.toStringAsFixed(0) : '$value';
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('الإقفال الشهري'),
+      content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('اختر القسم. لن تُحذف أي بيانات أصلية.'),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(value: section, decoration: const InputDecoration(labelText: 'القسم'), items: sections.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(), onChanged: (v) async { if (v == null) return; final p = await AppDatabase.instance.monthlyClosurePreview(v, year, month); refresh(() { section = v; preview = p; }); }),
+        const SizedBox(height: 10),
+        Text('الفترة: $month/$year', style: const TextStyle(fontWeight: FontWeight.bold)),
+        ...preview.entries.map((e) => Text('${e.key}: ${fmt(e.value)}')),
+        const SizedBox(height: 8),
+        const Text('سيُحفظ ملخص الشهر في الأرشيف. الفواتير والديون والتسديدات والأقساط والمخزون لن تتغير.', style: TextStyle(color: teal)),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تأكيد الإقفال'))],
+    )));
+    if (confirmed != true) return;
+    try {
+      final saved = await AppDatabase.instance.saveMonthlyClosure(section, year, month);
+      _notify(saved ? 'تم حفظ إقفال $section لشهر $month/$year' : 'هذا القسم مقفل مسبقاً لهذا الشهر');
+    } catch (e) { _notify('تعذر الإقفال: $e'); }
+  }
+
+  Future<void> showMonthlyArchive() async {
+    final rows = await AppDatabase.instance.monthlyClosures();
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('أرشيف الإقفالات الشهرية'),
+      content: SizedBox(width: double.maxFinite, child: rows.isEmpty ? const Text('لا توجد إقفالات محفوظة بعد.') : ListView(shrinkWrap: true, children: rows.map((r) => ListTile(dense: true, title: Text('${r['section']} - ${r['month']}/${r['year']}'), subtitle: Text('تاريخ الحفظ: ${(r['created_at'] as String).replaceFirst('T', ' ').split('.').first}'))).toList())),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+    ));
+  }
+
   Future<void> showReports() async {
     DateTime? start;
     DateTime? end;
@@ -838,6 +878,7 @@ class _MmaxHomeState extends State<MmaxHome> {
             IconButton(tooltip: 'التقويم', onPressed: showCalendar, icon: const Icon(Icons.calendar_month)),
             IconButton(tooltip: 'الإعدادات', onPressed: showSettings, icon: const Icon(Icons.settings)),
             IconButton(tooltip: 'التقارير', onPressed: showReports, icon: const Icon(Icons.bar_chart)),
+            PopupMenuButton<String>(tooltip: 'الإقفال والأرشيف', icon: const Icon(Icons.archive_outlined), onSelected: (v) { if (v == 'close') showMonthlyCloseDialog(); if (v == 'archive') showMonthlyArchive(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'close', child: Text('إقفال القسم الحالي')), PopupMenuItem(value: 'archive', child: Text('أرشيف الإقفالات'))]),
             PopupMenuButton<String>(tooltip: 'النسخ الاحتياطي', icon: const Icon(Icons.backup), onSelected: (v) { if (v == 'backup') backupDatabase(); if (v == 'restore') restoreDatabase(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'backup', child: Text('إنشاء نسخة احتياطية')), PopupMenuItem(value: 'restore', child: Text('استعادة نسخة احتياطية'))]),
             IconButton(tooltip: 'السجل', onPressed: showAuditLog, icon: const Icon(Icons.history)),
           ],
