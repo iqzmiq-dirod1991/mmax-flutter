@@ -7,6 +7,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'data/app_database.dart';
 void main() => runApp(const MmaxApp());
 
@@ -14,6 +17,9 @@ const teal = Color(0xFF11796F);
 const pale = Color(0xFFDDF2EF);
 const page = Color(0xFFF3F5F6);
 const ink = Color(0xFF263331);
+final ValueNotifier<Color> mmaxSeedColor = ValueNotifier<Color>(teal);
+final ValueNotifier<double> mmaxFontScale = ValueNotifier<double>(1.0);
+const List<Color> mmaxPalette = [Color(0xFF11796F), Color(0xFF1565C0), Color(0xFF6A1B9A), Color(0xFFAD5A00), Color(0xFF37474F)];
 
 class Product {
   Product({required this.id, required this.name, required this.price, required this.stock, this.barcode, this.wholesalePrice = 0, this.specialPrice = 0, this.expiryDate, this.costPrice = 0});
@@ -37,19 +43,50 @@ class Customer {
   final double creditLimit;
 }
 
-class MmaxApp extends StatelessWidget {
+class MmaxApp extends StatefulWidget {
   const MmaxApp({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'نظام المبيعات MMAX',
-    theme: ThemeData(
-      useMaterial3: true,
-      scaffoldBackgroundColor: page,
-      colorScheme: ColorScheme.fromSeed(seedColor: teal, surface: page),
-      fontFamily: 'Roboto',
+  State<MmaxApp> createState() => _MmaxAppState();
+}
+
+class _MmaxAppState extends State<MmaxApp> {
+  @override
+  void initState() {
+    super.initState();
+    _loadAppearance();
+  }
+
+  Future<void> _loadAppearance() async {
+    try {
+      final colorValue = await AppDatabase.instance.setting('appearance_color');
+      final scaleValue = await AppDatabase.instance.setting('appearance_font_scale');
+      if (colorValue != null) {
+        final parsed = int.tryParse(colorValue);
+        if (parsed != null) mmaxSeedColor.value = Color(parsed);
+      }
+      final scale = double.tryParse(scaleValue ?? '');
+      if (scale != null) mmaxFontScale.value = scale.clamp(0.85, 1.30);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Color>(
+    valueListenable: mmaxSeedColor,
+    builder: (context, seed, _) => ValueListenableBuilder<double>(
+      valueListenable: mmaxFontScale,
+      builder: (context, scale, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'نظام المبيعات MMAX',
+        theme: ThemeData(
+          useMaterial3: true,
+          scaffoldBackgroundColor: page,
+          colorScheme: ColorScheme.fromSeed(seedColor: seed, surface: page),
+          fontFamily: 'Roboto',
+          textTheme: ThemeData.light().textTheme.apply(fontSizeFactor: scale),
+        ),
+        home: const MmaxHome(),
+      ),
     ),
-    home: const MmaxHome(),
   );
 }
 
