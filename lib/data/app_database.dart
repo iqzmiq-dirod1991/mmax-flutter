@@ -254,6 +254,28 @@ class AppDatabase {
     };
   }
 
+  Future<Map<String, double>> salesSummaryPeriod({DateTime? start, DateTime? end}) async {
+    final db = await database;
+    final clauses=<String>[];
+    final args=<Object?>[];
+    if(start!=null){clauses.add('invoices.created_at >= ?');args.add(start.toIso8601String());}
+    if(end!=null){clauses.add('invoices.created_at < ?');args.add(end.toIso8601String());}
+    final where=clauses.isEmpty?'':'WHERE '+clauses.join(' AND ');
+    final rows=await db.rawQuery("""
+      SELECT COALESCE(SUM(invoices.total),0) AS sales,
+      COALESCE(SUM(CASE WHEN invoices.payment_type='cash' THEN invoices.total ELSE 0 END),0) AS cash,
+      COALESCE(SUM(CASE WHEN invoices.payment_type='credit' THEN invoices.total ELSE 0 END),0) AS credit,
+      COALESCE((SELECT SUM(invoice_items.quantity * invoice_items.cost_price) FROM invoice_items JOIN invoices i ON i.id=invoice_items.invoice_id ${where.isEmpty?'':'WHERE '+where.replaceAll('invoices.','i.')}),0) AS cost,
+      COALESCE((SELECT COUNT(*) FROM invoice_items JOIN invoices i ON i.id=invoice_items.invoice_id ${where.isEmpty?'':'WHERE '+where.replaceAll('invoices.','i.')} AND invoice_items.cost_price<=0),0) AS missing_cost,
+      COUNT(invoices.id) AS count
+      FROM invoices $where
+    """, [...args,...args,...args]);
+    final r=rows.first;
+    final sales=(r['sales'] as num).toDouble();
+    final cost=(r['cost'] as num).toDouble();
+    return {'sales':sales,'cash':(r['cash'] as num).toDouble(),'credit':(r['credit'] as num).toDouble(),'cost':cost,'gross_profit':sales-cost,'missing_cost':(r['missing_cost'] as num).toDouble(),'count':(r['count'] as num).toDouble()};
+  }
+
   Future<List<Map<String, Object?>>> recentInvoices({int limit = 30}) async {
     final db = await database;
     return db.rawQuery(
