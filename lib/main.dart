@@ -298,7 +298,10 @@ class _MmaxHomeState extends State<MmaxHome> {
         if(invoices.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('لا توجد فواتير بعد')),
         ...invoices.map((invoice)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text('فاتورة #${invoice['id']} - ${invoice['customer_name']??'زبون نقدي عام'}'),subtitle:Text('${(invoice['created_at'] as String).replaceFirst('T',' ').split('.').first} • ${invoice['payment_type']=='credit'?'آجل':'نقدي'}'),trailing:Text(money((invoice['total'] as num).toDouble())))),
       ]))),
-      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('إغلاق'))],
+      actions:[
+        IconButton(tooltip:'طباعة التقرير A4',onPressed:()=>printA4Report(summary,period),icon:const Icon(Icons.print)),
+        TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('إغلاق')),
+      ],
     )));
   }
 
@@ -876,6 +879,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           )),
         ),
         actions: [
+          IconButton(tooltip: 'طباعة A4', onPressed: () => printA4CustomerLedger(customer, balance, totals, invoices, payments, installments), icon: const Icon(Icons.print)),
           if (balance > 0) FilledButton.icon(onPressed: () { Navigator.pop(dialogContext); recordCustomerPayment(customer); }, icon: const Icon(Icons.payments), label: const Text('تسديد عام')),
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق')),
         ],
@@ -1090,7 +1094,8 @@ class _MmaxHomeState extends State<MmaxHome> {
           title: Text(storeName, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600)),
           actions: [
             IconButton(tooltip: 'التقويم', onPressed: showCalendar, icon: const Icon(Icons.calendar_month)),
-            IconButton(tooltip: 'الإعدادات', onPressed: showSettings, icon: const Icon(Icons.settings)),
+            IconButton(tooltip: 'بيانات المحل', onPressed: showSettings, icon: const Icon(Icons.store_outlined)),
+            IconButton(tooltip: 'تخصيص الواجهة', onPressed: showAppearanceSettings, icon: const Icon(Icons.tune)),
             IconButton(tooltip: 'التقارير', onPressed: showReports, icon: const Icon(Icons.bar_chart)),
             PopupMenuButton<String>(tooltip: 'الإقفال والأرشيف', icon: const Icon(Icons.archive_outlined), onSelected: (v) { if (v == 'close') showMonthlyCloseDialog(); if (v == 'archive') showMonthlyArchive(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'close', child: Text('إقفال القسم الحالي')), PopupMenuItem(value: 'archive', child: Text('أرشيف الإقفالات'))]),
             PopupMenuButton<String>(tooltip: 'النسخ الاحتياطي', icon: const Icon(Icons.backup), onSelected: (v) { if (v == 'backup') backupDatabase(); if (v == 'restore') restoreDatabase(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'backup', child: Text('إنشاء نسخة احتياطية')), PopupMenuItem(value: 'restore', child: Text('استعادة نسخة احتياطية'))]),
@@ -1207,6 +1212,7 @@ class _MmaxHomeState extends State<MmaxHome> {
   Widget buildInventory() {
     final visible = products.where((p) => p.name.toLowerCase().contains(productQuery.toLowerCase()) || (p.barcode ?? '').contains(productQuery.trim())).toList();
     return Stack(children: [
+      Positioned(left: 16, top: 16, child: IconButton.filledTonal(tooltip: 'طباعة قائمة المخزون A4', onPressed: printA4Inventory, icon: const Icon(Icons.print))),
       Column(children: [
         Padding(padding: const EdgeInsets.all(16), child: TextField(
           onChanged: (v) => setState(() => productQuery = v),
