@@ -103,6 +103,33 @@ class AppDatabase {
     });
   }
 
+
+  Future<Map<String, double>> salesSummary() async {
+    final db = await database;
+    final today = DateTime.now();
+    final start = DateTime(today.year, today.month, today.day).toIso8601String();
+    final rows = await db.rawQuery(
+      "SELECT COALESCE(SUM(total),0) AS all_sales, COALESCE(SUM(CASE WHEN payment_type='cash' THEN total ELSE 0 END),0) AS cash_sales, COALESCE(SUM(CASE WHEN payment_type='credit' THEN total ELSE 0 END),0) AS credit_sales, COALESCE(SUM(CASE WHEN created_at >= ? THEN total ELSE 0 END),0) AS today_sales, COUNT(*) AS invoice_count FROM invoices",
+      [start],
+    );
+    final r = rows.first;
+    return {
+      'all': (r['all_sales'] as num).toDouble(),
+      'cash': (r['cash_sales'] as num).toDouble(),
+      'credit': (r['credit_sales'] as num).toDouble(),
+      'today': (r['today_sales'] as num).toDouble(),
+      'count': (r['invoice_count'] as num).toDouble(),
+    };
+  }
+
+  Future<List<Map<String, Object?>>> recentInvoices({int limit = 30}) async {
+    final db = await database;
+    return db.rawQuery(
+      'SELECT invoices.*, customers.name AS customer_name FROM invoices LEFT JOIN customers ON customers.id = invoices.customer_id ORDER BY invoices.id DESC LIMIT ?',
+      [limit],
+    );
+  }
+
   Future<int> invoiceCount() async {
     final db = await database;
     final result = await db.rawQuery('SELECT COUNT(*) AS count FROM invoices');
