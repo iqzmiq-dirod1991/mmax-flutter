@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'data/app_database.dart';
 
 void main() => runApp(const MmaxApp());
 
@@ -7,41 +8,39 @@ const pale = Color(0xFFDDF2EF);
 const page = Color(0xFFF3F5F6);
 const ink = Color(0xFF263331);
 
-class MmaxApp extends StatelessWidget {
-  const MmaxApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'نظام المبيعات MMAX',
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: page,
-        colorScheme: ColorScheme.fromSeed(seedColor: teal, surface: page),
-        fontFamily: 'Roboto',
-      ),
-      home: const MmaxHome(),
-    );
-  }
-}
-
 class Product {
-  Product(this.name, this.price, this.stock);
+  Product({required this.id, required this.name, required this.price, required this.stock});
+  final int id;
   final String name;
   final double price;
   int stock;
 }
 
 class Customer {
-  Customer(this.name, {this.phone = ''});
+  Customer({required this.id, required this.name, this.phone = ''});
+  final int id;
   final String name;
   final String phone;
 }
 
+class MmaxApp extends StatelessWidget {
+  const MmaxApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'نظام المبيعات MMAX',
+    theme: ThemeData(
+      useMaterial3: true,
+      scaffoldBackgroundColor: page,
+      colorScheme: ColorScheme.fromSeed(seedColor: teal, surface: page),
+      fontFamily: 'Roboto',
+    ),
+    home: const MmaxHome(),
+  );
+}
+
 class MmaxHome extends StatefulWidget {
   const MmaxHome({super.key});
-
   @override
   State<MmaxHome> createState() => _MmaxHomeState();
 }
@@ -49,18 +48,20 @@ class MmaxHome extends StatefulWidget {
 class _MmaxHomeState extends State<MmaxHome> {
   int tab = 0;
   final products = <Product>[];
-  final customers = <Customer>[Customer('زبون نقدي عام')];
+  final customers = <Customer>[];
   final cart = <Product, int>{};
   Customer? selectedCustomer;
   String productQuery = '';
   String customerQuery = '';
   String priceType = 'مفرد';
+  bool loading = true;
+  bool saving = false;
   final discountController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    selectedCustomer = customers.first;
+    _loadData();
   }
 
   @override
@@ -69,11 +70,44 @@ class _MmaxHomeState extends State<MmaxHome> {
     super.dispose();
   }
 
+  Future<void> _loadData() async {
+    try {
+      final db = AppDatabase.instance;
+      final productRows = await db.getProducts();
+      final customerRows = await db.getCustomers();
+      if (!mounted) return;
+      setState(() {
+        products
+          ..clear()
+          ..addAll(productRows.map((r) => Product(
+            id: r['id'] as int,
+            name: r['name'] as String,
+            price: (r['price'] as num).toDouble(),
+            stock: r['stock'] as int,
+          )));
+        customers
+          ..clear()
+          ..addAll(customerRows.map((r) => Customer(
+            id: r['id'] as int,
+            name: r['name'] as String,
+            phone: (r['phone'] as String?) ?? '',
+          )));
+        selectedCustomer = customers.isEmpty ? null : customers.first;
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      _notify('تعذر فتح قاعدة البيانات: $e');
+    }
+  }
+
   double get subtotal => cart.entries.fold(0, (s, e) => s + e.key.price * e.value);
   double get discount => double.tryParse(discountController.text) ?? 0;
   double get total => (subtotal - discount).clamp(0, double.infinity).toDouble();
 
-  void notify(String message) {
+  void _notify(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
@@ -96,8 +130,19 @@ class _MmaxHomeState extends State<MmaxHome> {
         ],
       ),
     );
-    if (ok == true && name.text.trim().isNotEmpty && (double.tryParse(price.text) ?? 0) >= 0) {
-      setState(() => products.add(Product(name.text.trim(), double.parse(price.text), int.tryParse(stock.text) ?? 0)));
+    if (ok == true) {
+      final parsedPrice = double.tryParse(price.text);
+      final parsedStock = int.tryParse(stock.text);
+      if (name.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0) {
+        _notify('تحقق من الاسم والسعر والكمية');
+      } else {
+        try {
+          final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock);
+          if (mounted) setState(() => products.add(Product(id: id, name: name.text.trim(), price: parsedPrice, stock: parsedStock)));
+        } catch (e) {
+          _notify('تعذر حفظ المادة: $e');
+        }
+      }
     }
     name.dispose(); price.dispose(); stock.dispose();
   }
@@ -120,40 +165,71 @@ class _MmaxHomeState extends State<MmaxHome> {
       ),
     );
     if (ok == true && name.text.trim().isNotEmpty) {
-      setState(() {
-        final c = Customer(name.text.trim(), phone: phone.text.trim());
-        customers.add(c);
-        selectedCustomer = c;
-      });
+      try {
+        final id = await AppDatabase.instance.insertCustomer(name: name.text.trim(), phone: phone.text.trim());
+        if (mounted) {
+          setState(() {
+            final customer = Customer(id: id, name: name.text.trim(), phone: phone.text.trim());
+            customers.add(customer);
+            selectedCustomer = customer;
+          });
+        }
+      } catch (e) {
+        _notify('تعذر حفظ الزبون: $e');
+      }
     }
     name.dispose(); phone.dispose();
   }
 
-  void addToCart(Product p) {
-    if (p.stock <= (cart[p] ?? 0)) {
-      notify('الكمية المتوفرة غير كافية');
+  void addToCart(Product product) {
+    if (product.stock <= (cart[product] ?? 0)) {
+      _notify('الكمية المتوفرة غير كافية');
       return;
     }
-    setState(() => cart[p] = (cart[p] ?? 0) + 1);
+    setState(() => cart[product] = (cart[product] ?? 0) + 1);
   }
 
-  void pay(bool credit) {
+  Future<void> pay(bool credit) async {
     if (cart.isEmpty) {
-      notify('السلة فارغة');
+      _notify('السلة فارغة');
       return;
     }
-    if (credit && selectedCustomer == customers.first) {
-      notify('اختر زبوناً لإثبات البيع الآجل');
+    if (credit && (selectedCustomer == null || customers.isEmpty || selectedCustomer!.id == customers.first.id)) {
+      _notify('اختر زبوناً لإثبات البيع الآجل');
       return;
     }
-    setState(() {
-      for (final e in cart.entries) {
-        e.key.stock -= e.value;
-      }
-      cart.clear();
-      discountController.clear();
-    });
-    notify(credit ? 'تم تسجيل البيع الآجل تجريبياً' : 'تم تسجيل الدفع النقدي تجريبياً');
+    if (discount < 0 || discount > subtotal) {
+      _notify('قيمة الخصم غير صحيحة');
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      final items = cart.entries.map((e) => <String, Object?>{
+        'product_id': e.key.id,
+        'product_name': e.key.name,
+        'quantity': e.value,
+        'unit_price': e.key.price,
+        'line_total': e.key.price * e.value,
+      }).toList();
+      await AppDatabase.instance.completeSale(
+        customerId: selectedCustomer?.id,
+        total: total,
+        discount: discount,
+        paymentType: credit ? 'credit' : 'cash',
+        items: items,
+      );
+      await _loadData();
+      if (!mounted) return;
+      setState(() {
+        cart.clear();
+        discountController.clear();
+        saving = false;
+      });
+      _notify(credit ? 'تم حفظ الفاتورة الآجلة وتحديث المخزون' : 'تم حفظ الفاتورة وتحديث المخزون');
+    } catch (e) {
+      if (mounted) setState(() => saving = false);
+      _notify('لم تتم عملية البيع: $e');
+    }
   }
 
   @override
@@ -167,18 +243,16 @@ class _MmaxHomeState extends State<MmaxHome> {
           toolbarHeight: 76,
           title: const Text('نظام المبيعات', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600)),
           actions: [
-            IconButton(tooltip: 'التقويم', onPressed: () => notify('التقويم قيد التطوير'), icon: const Icon(Icons.calendar_month)),
-            IconButton(tooltip: 'الإعدادات', onPressed: () => notify('الإعدادات قيد التطوير'), icon: const Icon(Icons.settings)),
-            IconButton(tooltip: 'التقارير', onPressed: () => notify('التقارير قيد التطوير'), icon: const Icon(Icons.bar_chart)),
-            IconButton(tooltip: 'النسخ الاحتياطي', onPressed: () => notify('النسخ الاحتياطي قيد التطوير'), icon: const Icon(Icons.cloud_upload)),
-            IconButton(tooltip: 'السجل', onPressed: () => notify('سجل العمليات قيد التطوير'), icon: const Icon(Icons.history)),
+            IconButton(tooltip: 'التقويم', onPressed: () => _notify('التقويم قيد التطوير'), icon: const Icon(Icons.calendar_month)),
+            IconButton(tooltip: 'الإعدادات', onPressed: () => _notify('الإعدادات قيد التطوير'), icon: const Icon(Icons.settings)),
+            IconButton(tooltip: 'التقارير', onPressed: () => _notify('التقارير قيد التطوير'), icon: const Icon(Icons.bar_chart)),
+            IconButton(tooltip: 'النسخ الاحتياطي', onPressed: () => _notify('النسخ الاحتياطي قيد التطوير'), icon: const Icon(Icons.cloud_upload)),
+            IconButton(tooltip: 'السجل', onPressed: () => _notify('سجل العمليات قيد التطوير'), icon: const Icon(Icons.history)),
           ],
         ),
-        body: IndexedStack(index: tab, children: [
-          buildCashier(),
-          buildInventory(),
-          buildAccounts(),
-        ]),
+        body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : IndexedStack(index: tab, children: [buildCashier(), buildInventory(), buildAccounts()]),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
           onDestinationSelected: (v) => setState(() => tab = v),
@@ -200,24 +274,20 @@ class _MmaxHomeState extends State<MmaxHome> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
         child: Row(children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 56), foregroundColor: ink, side: const BorderSide(color: Colors.black54)),
-              onPressed: () => notify('ماسح الباركود قيد الربط'),
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('امسح الباركود...', overflow: TextOverflow.ellipsis),
-            ),
-          ),
+          Expanded(child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 56), foregroundColor: ink, side: const BorderSide(color: Colors.black54)),
+            onPressed: () => _notify('ماسح الباركود قيد الربط'),
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('امسح الباركود...', overflow: TextOverflow.ellipsis),
+          )),
           const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButtonFormField<Customer>(
-              value: selectedCustomer,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'الزبون', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
-              items: customers.map((c) => DropdownMenuItem(value: c, child: Text(c.name, overflow: TextOverflow.ellipsis))).toList(),
-              onChanged: (c) => setState(() => selectedCustomer = c),
-            ),
-          ),
+          Expanded(child: DropdownButtonFormField<Customer>(
+            value: selectedCustomer,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'الزبون', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+            items: customers.map((c) => DropdownMenuItem(value: c, child: Text(c.name, overflow: TextOverflow.ellipsis))).toList(),
+            onChanged: (c) => setState(() => selectedCustomer = c),
+          )),
           const SizedBox(width: 8),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size(74, 56), backgroundColor: pale, foregroundColor: ink),
@@ -228,33 +298,28 @@ class _MmaxHomeState extends State<MmaxHome> {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: TextField(
-          onChanged: (v) => setState(() => productQuery = v),
-          decoration: InputDecoration(
-            hintText: 'ابحث باسم المادة أو الباركود...',
-            prefixIcon: const Icon(Icons.search),
-            filled: true, fillColor: Colors.white,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
-          ),
-        ),
+        child: TextField(onChanged: (v) => setState(() => productQuery = v), decoration: InputDecoration(
+          hintText: 'ابحث باسم المادة أو الباركود...', prefixIcon: const Icon(Icons.search),
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+        )),
       ),
-      Expanded(
-        child: visible.isEmpty
-            ? Center(child: Text(products.isEmpty ? 'لا توجد مواد في المخزن. أضف مواد من تبويب "المخازن" أولاً.' : 'لا توجد مواد مطابقة.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17)))
-            : ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                itemCount: visible.length,
-                itemBuilder: (context, i) {
-                  final p = visible[i];
-                  return Card(child: ListTile(
-                    title: Text(p.name),
-                    subtitle: Text('المتوفر: ${p.stock}'),
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    trailing: Text('${p.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
-                    onTap: () => addToCart(p),
-                  ));
-                },
-              ),
+      Expanded(child: visible.isEmpty
+        ? Center(child: Text(products.isEmpty ? 'لا توجد مواد في المخزن. أضف مواد من تبويب "المخازن" أولاً.' : 'لا توجد مواد مطابقة.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17)))
+        : ListView.builder(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          itemCount: visible.length,
+          itemBuilder: (context, i) {
+            final product = visible[i];
+            return Card(child: ListTile(
+              title: Text(product.name),
+              subtitle: Text('المتوفر: ${product.stock}'),
+              leading: const Icon(Icons.inventory_2_outlined),
+              trailing: Text('${product.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
+              onTap: () => addToCart(product),
+            ));
+          },
+        ),
       ),
       Container(
         margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -262,20 +327,15 @@ class _MmaxHomeState extends State<MmaxHome> {
         child: Column(children: [
           Container(width: double.infinity, padding: const EdgeInsets.all(14), decoration: const BoxDecoration(color: pale, borderRadius: BorderRadius.vertical(top: Radius.circular(20))), child: const Text('الفاتورة الحالية', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20))),
           if (cart.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('السلة فارغة'))
-          else ...cart.entries.map((e) => ListTile(
+          else ...cart.entries.map((entry) => ListTile(
             dense: true,
-            title: Text(e.key.name),
-            subtitle: Text('${e.value} × ${e.key.price.toStringAsFixed(0)} د.ع'),
-            trailing: IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: () => setState(() { if (e.value <= 1) { cart.remove(e.key); } else { cart[e.key] = e.value - 1; } })),
+            title: Text(entry.key.name),
+            subtitle: Text('${entry.value} × ${entry.key.price.toStringAsFixed(0)} د.ع'),
+            trailing: IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: () => setState(() { if (entry.value <= 1) { cart.remove(entry.key); } else { cart[entry.key] = entry.value - 1; } })),
           )),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-            child: TextField(
-              controller: discountController,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'خصم مباشر (د.ع)', prefixIcon: Icon(Icons.sell_outlined), border: OutlineInputBorder()),
-            ),
+            child: TextField(controller: discountController, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'خصم مباشر (د.ع)', prefixIcon: Icon(Icons.sell_outlined), border: OutlineInputBorder())),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -287,9 +347,9 @@ class _MmaxHomeState extends State<MmaxHome> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: Row(children: [
-              Expanded(child: OutlinedButton.icon(onPressed: () => pay(true), icon: const Icon(Icons.fact_check_outlined), label: const Text('آجل / أقساط'), style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)))),
+              Expanded(child: OutlinedButton.icon(onPressed: saving ? null : () => pay(true), icon: const Icon(Icons.fact_check_outlined), label: const Text('آجل / أقساط'), style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)))),
               const SizedBox(width: 10),
-              Expanded(child: FilledButton.icon(onPressed: () => pay(false), icon: const Icon(Icons.payments), label: const Text('دفع نقدي'), style: FilledButton.styleFrom(backgroundColor: const Color(0xFF009688), minimumSize: const Size(0, 52)))),
+              Expanded(child: FilledButton.icon(onPressed: saving ? null : () => pay(false), icon: const Icon(Icons.payments), label: const Text('دفع نقدي'), style: FilledButton.styleFrom(backgroundColor: const Color(0xFF009688), minimumSize: const Size(0, 52)))),
             ]),
           ),
         ]),
@@ -301,23 +361,19 @@ class _MmaxHomeState extends State<MmaxHome> {
     final visible = products.where((p) => p.name.toLowerCase().contains(productQuery.toLowerCase())).toList();
     return Stack(children: [
       Column(children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: TextField(
-            onChanged: (v) => setState(() => productQuery = v),
-            decoration: InputDecoration(hintText: 'ابحث باسم المادة أو الباركود...', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(18))),
-          ),
-        ),
+        Padding(padding: const EdgeInsets.all(16), child: TextField(
+          onChanged: (v) => setState(() => productQuery = v),
+          decoration: InputDecoration(hintText: 'ابحث باسم المادة أو الباركود...', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(18))),
+        )),
         Expanded(child: visible.isEmpty
           ? const Center(child: Text('لا توجد مواد مطابقة. اضغط على "إضافة مادة" للبدء.', style: TextStyle(fontSize: 17), textAlign: TextAlign.center))
           : ListView.builder(padding: const EdgeInsets.all(12), itemCount: visible.length, itemBuilder: (context, i) {
-              final p = visible[i];
+              final product = visible[i];
               return Card(child: ListTile(
                 leading: const Icon(Icons.inventory_2_outlined),
-                title: Text(p.name),
-                subtitle: Text('الكمية: ${p.stock}'),
-                trailing: Text('${p.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
-                onLongPress: () => setState(() => products.remove(p)),
+                title: Text(product.name),
+                subtitle: Text('الكمية: ${product.stock}'),
+                trailing: Text('${product.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
               ));
             })),
       ]),
@@ -332,20 +388,22 @@ class _MmaxHomeState extends State<MmaxHome> {
     final visible = customers.where((c) => c.name.toLowerCase().contains(customerQuery.toLowerCase())).toList();
     return Stack(children: [
       Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
-          child: Row(children: [
-            Expanded(child: TextField(onChanged: (v) => setState(() => customerQuery = v), decoration: InputDecoration(hintText: 'ابحث باسم الزبون...', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(18))))),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(onPressed: () => notify('لا يوجد متأخرون مسجلون حالياً'), icon: const Icon(Icons.warning_amber, color: Colors.orange), label: const Text('متأخرون (0)')),
-          ]),
-        ),
-        Expanded(child: visible.length <= 1
+        Padding(padding: const EdgeInsets.fromLTRB(14, 16, 14, 8), child: Row(children: [
+          Expanded(child: TextField(onChanged: (v) => setState(() => customerQuery = v), decoration: InputDecoration(hintText: 'ابحث باسم الزبون...', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(18))))),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(onPressed: () => _notify('قائمة المتأخرين ستتوفر بعد تطوير حسابات الديون'), icon: const Icon(Icons.warning_amber, color: Colors.orange), label: const Text('متأخرون')),
+        ])),
+        Expanded(child: visible.isEmpty || (visible.length == 1 && customers.length == 1)
           ? const Center(child: Text('لا يوجد زبائن مطابقون. اضغط على "إضافة زبون" للبدء.', textAlign: TextAlign.center, style: TextStyle(fontSize: 17)))
           : ListView.builder(itemCount: visible.length, itemBuilder: (context, i) {
-              final c = visible[i];
-              if (c == customers.first) return const SizedBox.shrink();
-              return Card(child: ListTile(leading: const Icon(Icons.person_outline), title: Text(c.name), subtitle: Text(c.phone), onTap: () { setState(() { selectedCustomer = c; tab = 0; }); }));
+              final customer = visible[i];
+              if (customers.isNotEmpty && customer.id == customers.first.id) return const SizedBox.shrink();
+              return Card(child: ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(customer.name),
+                subtitle: Text(customer.phone),
+                onTap: () => setState(() { selectedCustomer = customer; tab = 0; }),
+              ));
             })),
       ]),
       Positioned(right: 18, bottom: 22, child: FilledButton.icon(
