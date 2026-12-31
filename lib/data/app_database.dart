@@ -11,18 +11,24 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, total REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, payment_type TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE TABLE invoice_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL, FOREIGN KEY(invoice_id) REFERENCES invoices(id), FOREIGN KEY(product_id) REFERENCES products(id))');
         await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
+        await db.execute('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
         await db.insert('customers', {'name': 'زبون نقدي عام', 'phone': '', 'created_at': DateTime.now().toIso8601String()});
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
+        }
+        if (oldVersion < 3) {
+          await db.execute('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)');
+          await db.execute('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
         }
       },
     );
@@ -128,6 +134,40 @@ class AppDatabase {
       'SELECT invoices.*, customers.name AS customer_name FROM invoices LEFT JOIN customers ON customers.id = invoices.customer_id ORDER BY invoices.id DESC LIMIT ?',
       [limit],
     );
+  }
+
+
+  Future<void> updateProduct({required int id, required String name, required double price, required int stock}) async {
+    final db = await database;
+    await db.update('products', {'name': name, 'price': price, 'stock': stock}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> deleteProduct(int id) async {
+    final db = await database;
+    final used = await db.query('invoice_items', columns: ['id'], where: 'product_id = ?', whereArgs: [id], limit: 1);
+    if (used.isNotEmpty) throw StateError('لا يمكن حذف مادة مرتبطة بفواتير سابقة؛ عدّل الكمية إلى صفر بدلاً من ذلك');
+    await db.delete('products', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> logEvent(String action, String details) async {
+    final db = await database;
+    await db.insert('audit_events', {'action': action, 'details': details, 'created_at': DateTime.now().toIso8601String()});
+  }
+
+  Future<List<Map<String, Object?>>> auditEvents({int limit = 100}) async {
+    final db = await database;
+    return db.query('audit_events', orderBy: 'id DESC', limit: limit);
+  }
+
+  Future<String?> setting(String key) async {
+    final db = await database;
+    final rows = await db.query('app_settings', columns: ['value'], where: 'key = ?', whereArgs: [key], limit: 1);
+    return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  Future<void> saveSetting(String key, String value) async {
+    final db = await database;
+    await db.insert('app_settings', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<int> invoiceCount() async {
