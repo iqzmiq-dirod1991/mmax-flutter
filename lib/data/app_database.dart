@@ -11,10 +11,10 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
-        await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)');
-        await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), barcode TEXT, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", price_category TEXT NOT NULL DEFAULT 'مفرد', credit_limit REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), barcode TEXT, wholesale_price REAL NOT NULL DEFAULT 0, special_price REAL NOT NULL DEFAULT 0, expiry_date TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE UNIQUE INDEX idx_products_barcode ON products(barcode) WHERE barcode IS NOT NULL AND barcode != ""');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, total REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, payment_type TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE TABLE invoice_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL, FOREIGN KEY(invoice_id) REFERENCES invoices(id), FOREIGN KEY(product_id) REFERENCES products(id))');
@@ -40,6 +40,13 @@ class AppDatabase {
         if (oldVersion < 5) {
           await db.execute('ALTER TABLE products ADD COLUMN barcode TEXT');
           await db.execute('CREATE UNIQUE INDEX idx_products_barcode ON products(barcode) WHERE barcode IS NOT NULL AND barcode != ""');
+        }
+        if (oldVersion < 6) {
+          await db.execute("ALTER TABLE customers ADD COLUMN price_category TEXT NOT NULL DEFAULT 'مفرد'");
+          await db.execute('ALTER TABLE customers ADD COLUMN credit_limit REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE products ADD COLUMN wholesale_price REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE products ADD COLUMN special_price REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE products ADD COLUMN expiry_date TEXT');
         }
       },
     );
