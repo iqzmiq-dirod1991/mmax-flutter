@@ -170,6 +170,12 @@ class AppDatabase {
     await db.insert('app_settings', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  Future<void> close() async {
+    final current = _db;
+    _db = null;
+    if (current != null && current.isOpen) await current.close();
+  }
+
   Future<int> invoiceCount() async {
     final db = await database;
     final result = await db.rawQuery('SELECT COUNT(*) AS count FROM invoices');
