@@ -489,6 +489,144 @@ class _MmaxHomeState extends State<MmaxHome> {
     } catch (e) { if (mounted) { setState(() => loading = false); _notify('فشلت الاستعادة: $e'); } }
   }
 
+  Future<pw.Font> _arabicPdfFont() async {
+    return await PdfGoogleFonts.amiriRegular();
+  }
+
+  Future<void> printA4Report(Map<String, double> summary, String period) async {
+    try {
+      final font = await _arabicPdfFont();
+      final doc = pw.Document();
+      String money(double value) => '${value.toStringAsFixed(0)} د.ع';
+      final rows = <List<String>>[
+        ['إجمالي المبيعات', money(summary['sales'] ?? 0)],
+        ['المبيعات النقدية', money(summary['cash'] ?? 0)],
+        ['المبيعات الآجلة', money(summary['credit'] ?? 0)],
+        ['كلفة البضاعة المسجلة', money(summary['cost'] ?? 0)],
+        ['الربح الإجمالي التقديري', money(summary['gross_profit'] ?? 0)],
+        ['عدد الفواتير', (summary['count'] ?? 0).toStringAsFixed(0)],
+      ];
+      doc.addPage(pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: pw.TextDirection.rtl,
+        theme: pw.ThemeData.withFont(base: font, bold: font),
+        build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+          pw.Text(storeName, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 8),
+          pw.Text('التقرير المالي والأرباح', textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+          pw.Text('الفترة: $period', textAlign: pw.TextAlign.center),
+          pw.SizedBox(height: 22),
+          pw.Table.fromTextArray(headers: ['البيان', 'القيمة'], data: rows, headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold), cellStyle: const pw.TextStyle(fontSize: 11), border: pw.TableBorder.all(color: PdfColors.grey400)),
+          if ((summary['missing_cost'] ?? 0) > 0) ...[
+            pw.SizedBox(height: 14),
+            pw.Text('تنبيه: توجد مواد مباعة بلا كلفة شراء مسجلة؛ الربح المعروض غير مكتمل.', style: const pw.TextStyle(color: PdfColors.deepOrange)),
+          ],
+          pw.Spacer(),
+          pw.Text('تاريخ الطباعة: ${DateTime.now().toString().split('.').first}', textAlign: pw.TextAlign.left, style: const pw.TextStyle(fontSize: 9)),
+        ]),
+      ));
+      await Printing.layoutPdf(onLayout: (_) async => doc.save(), name: 'MMAX-financial-report.pdf');
+    } catch (e) {
+      _notify('تعذرت الطباعة: $e');
+    }
+  }
+
+  Future<void> printA4Inventory() async {
+    try {
+      final font = await _arabicPdfFont();
+      final doc = pw.Document();
+      final rows = products.map((item) => [
+        item.name,
+        item.stock.toString(),
+        '${item.price.toStringAsFixed(0)} د.ع',
+        '${item.costPrice.toStringAsFixed(0)} د.ع',
+        item.expiryDate ?? '-',
+      ]).toList();
+      doc.addPage(pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: pw.TextDirection.rtl,
+        theme: pw.ThemeData.withFont(base: font, bold: font),
+        build: (_) => [
+          pw.Text(storeName, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 8),
+          pw.Text('قائمة المخزون', textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 16),
+          pw.Table.fromTextArray(headers: ['المادة', 'الكمية', 'سعر البيع', 'الكلفة', 'الصلاحية'], data: rows, headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold), cellStyle: const pw.TextStyle(fontSize: 9), border: pw.TableBorder.all(color: PdfColors.grey400)),
+        ],
+      ));
+      await Printing.layoutPdf(onLayout: (_) async => doc.save(), name: 'MMAX-inventory.pdf');
+    } catch (e) {
+      _notify('تعذرت طباعة المخزون: $e');
+    }
+  }
+
+  Future<void> printA4CustomerLedger(Customer customer, double balance, Map<String, double> totals, List<Map<String, Object?>> invoices, List<Map<String, Object?>> payments, List<Map<String, Object?>> installments) async {
+    try {
+      final font = await _arabicPdfFont();
+      final doc = pw.Document();
+      final rows = <List<String>>[];
+      for (final invoice in invoices) {
+        rows.add(['فاتورة #${invoice['id']}', invoice['created_at'].toString().split('T').first, '${(invoice['total'] as num).toStringAsFixed(0)} د.ع', 'آجل']);
+      }
+      for (final payment in payments) {
+        rows.add(['تسديد', payment['created_at'].toString().split('T').first, '${(payment['amount'] as num).toStringAsFixed(0)} د.ع', payment['note']?.toString() ?? '']);
+      }
+      for (final installment in installments) {
+        rows.add(['قسط #${installment['installment_no']}', installment['due_date'].toString(), '${(installment['amount'] as num).toStringAsFixed(0)} د.ع', 'مدفوع: ${(installment['paid_amount'] as num).toStringAsFixed(0)}']);
+      }
+      doc.addPage(pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: pw.TextDirection.rtl,
+        theme: pw.ThemeData.withFont(base: font, bold: font),
+        build: (_) => [
+          pw.Text(storeName, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 8),
+          pw.Text('كشف حساب الزبون: ${customer.name}', style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold)),
+          pw.Text('الهاتف: ${customer.phone.isEmpty ? '-' : customer.phone}'),
+          pw.Text('الدين الحالي: ${balance.toStringAsFixed(0)} د.ع'),
+          pw.Text('إجمالي الديون: ${(totals['debt'] ?? 0).toStringAsFixed(0)} د.ع'),
+          pw.Text('إجمالي المسدد: ${(totals['paid'] ?? 0).toStringAsFixed(0)} د.ع'),
+          pw.SizedBox(height: 14),
+          pw.Table.fromTextArray(headers: ['النوع', 'التاريخ', 'المبلغ', 'التفاصيل'], data: rows, headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold), cellStyle: const pw.TextStyle(fontSize: 9), border: pw.TableBorder.all(color: PdfColors.grey400)),
+        ],
+      ));
+      await Printing.layoutPdf(onLayout: (_) async => doc.save(), name: 'MMAX-customer-ledger.pdf');
+    } catch (e) {
+      _notify('تعذرت طباعة كشف الحساب: $e');
+    }
+  }
+
+  Future<void> showAppearanceSettings() async {
+    var selectedColor = mmaxSeedColor.value;
+    var scale = mmaxFontScale.value;
+    await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('تخصيص واجهة البرنامج'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('لون الواجهة'),
+        const SizedBox(height: 8),
+        Wrap(spacing: 10, children: mmaxPalette.map((color) => InkWell(
+          onTap: () => refresh(() => selectedColor = color),
+          child: Container(width: 38, height: 38, decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: selectedColor == color ? Colors.black : Colors.transparent, width: 3))),
+        )).toList()),
+        const SizedBox(height: 18),
+        Text('حجم الخط: ${(scale * 100).round()}%'),
+        Slider(min: 0.85, max: 1.30, divisions: 9, value: scale, onChanged: (v) => refresh(() => scale = v)),
+        const Text('سيتم حفظ المظهر على هذا الجهاز.'),
+      ]),
+      actions: [
+        TextButton(onPressed: () async {
+          await AppDatabase.instance.saveSetting('appearance_color', selectedColor.value.toString());
+          await AppDatabase.instance.saveSetting('appearance_font_scale', scale.toString());
+          mmaxSeedColor.value = selectedColor;
+          mmaxFontScale.value = scale;
+          if (ctx.mounted) Navigator.pop(ctx);
+          _notify('تم حفظ مظهر البرنامج');
+        }, child: const Text('حفظ')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+      ],
+    )));
+  }
+
   Future<void> showSettings() async {
     final controller = TextEditingController(text: storeName);
     final phone = TextEditingController(text: await AppDatabase.instance.setting('store_phone') ?? '');
