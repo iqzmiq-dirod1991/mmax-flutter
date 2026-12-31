@@ -548,6 +548,7 @@ class _MmaxHomeState extends State<MmaxHome> {
   Future<void> showCustomerLedger(Customer customer) async {
     final db = AppDatabase.instance;
     final balance = await db.customerDebt(customer.id);
+    final totals = await db.customerTotals(customer.id);
     final invoices = await db.customerCreditInvoices(customer.id);
     final payments = await db.customerPayments(customer.id);
     final installments = await db.customerInstallments(customer.id);
@@ -564,6 +565,15 @@ class _MmaxHomeState extends State<MmaxHome> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Card(color: pale, child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('الدين الحالي:'), Text('${balance.toStringAsFixed(0)} د.ع', style: const TextStyle(fontWeight: FontWeight.bold, color: teal, fontSize: 18))]),
+                const Divider(),
+                Text('إجمالي الديون: ${(totals['debt'] ?? 0).toStringAsFixed(0)} د.ع'),
+                Text('سقف الدين: ${customer.creditLimit.toStringAsFixed(0)} د.ع'),
+                Text('إجمالي المسدد: ${(totals['paid'] ?? 0).toStringAsFixed(0)} د.ع', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.w600)),
+                Text('مسدد هذا الشهر: ${(totals['month_paid'] ?? 0).toStringAsFixed(0)} د.ع', style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w600)),
+              ]))),
+              const SizedBox(height: 8),
               Text('الدين المتبقي: ${balance.toStringAsFixed(0)} د.ع', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: teal)),
               const Divider(),
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
