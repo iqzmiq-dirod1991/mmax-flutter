@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:sqflite/sqflite.dart';
 import 'dart:io';
+import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -278,8 +279,8 @@ class _MmaxHomeState extends State<MmaxHome> {
       final wholesaleValue = double.tryParse(wholesale.text.trim()) ?? 0;
       final specialValue = double.tryParse(special.text.trim()) ?? 0;
       final costValue = double.tryParse(cost.text.trim()) ?? 0;
-      if (name.text.trim().isEmpty || barcode.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0 || wholesaleValue < 0 || specialValue < 0 || costValue < 0) {
-        _notify('تحقق من الاسم والباركود والأسعار والكمية');
+      if (name.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0 || wholesaleValue < 0 || specialValue < 0 || costValue < 0) {
+        _notify('تحقق من الاسم والأسعار والكمية');
       } else {
         try {
           final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text, wholesalePrice: wholesaleValue, specialPrice: specialValue, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim(), costPrice: costValue);
@@ -1027,11 +1028,10 @@ class _MmaxHomeState extends State<MmaxHome> {
           const SizedBox(width: 8),
           OutlinedButton.icon(onPressed: () => setState(() => customerQuery = customerQuery == '__debt__' ? '' : '__debt__'), icon: const Icon(Icons.warning_amber, color: Colors.orange), label: const Text('عليهم ديون')),
         ])),
-        Expanded(child: visible.isEmpty || (visible.length == 1 && customers.length == 1)
+        Expanded(child: visible.isEmpty
           ? Center(child: Text(customerQuery == '__debt__' ? 'لا توجد ديون مستحقة حالياً.' : 'لا يوجد زبائن مطابقون. اضغط على "إضافة زبون" للبدء.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17)))
           : ListView.builder(itemCount: visible.length, itemBuilder: (context, i) {
               final customer = visible[i];
-              if (customers.isNotEmpty && customer.id == customers.first.id) return const SizedBox.shrink();
               return Card(child: ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: Text(customer.name),
