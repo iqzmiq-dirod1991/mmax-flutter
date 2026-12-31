@@ -120,7 +120,7 @@ class _MmaxHomeState extends State<MmaxHome> {
     final summary = await db.salesSummary();
     final invoices = await db.recentInvoices();
     if (!mounted) return;
-    String money(double value) => '\${value.toStringAsFixed(0)} د.ع';
+    String money(double value) => '${value.toStringAsFixed(0)} د.ع';
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -143,8 +143,8 @@ class _MmaxHomeState extends State<MmaxHome> {
                 ...invoices.map((invoice) => ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: Text('فاتورة #\${invoice['id']} - \${invoice['customer_name'] ?? 'زبون نقدي عام'}'),
-                  subtitle: Text('\${(invoice['created_at'] as String).replaceFirst('T', ' ').split('.').first} • \${invoice['payment_type'] == 'credit' ? 'آجل' : 'نقدي'}'),
+                  title: Text("فاتورة #${invoice['id']} - ${invoice['customer_name'] ?? 'زبون نقدي عام'}"),
+                  subtitle: Text("${(invoice['created_at'] as String).replaceFirst('T', ' ').split('.').first} • ${invoice['payment_type'] == 'credit' ? 'آجل' : 'نقدي'}"),
                   trailing: Text(money((invoice['total'] as num).toDouble())),
                 )),
               ],
