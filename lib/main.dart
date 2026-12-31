@@ -15,19 +15,24 @@ const page = Color(0xFFF3F5F6);
 const ink = Color(0xFF263331);
 
 class Product {
-  Product({required this.id, required this.name, required this.price, required this.stock, this.barcode});
+  Product({required this.id, required this.name, required this.price, required this.stock, this.barcode, this.wholesalePrice = 0, this.specialPrice = 0, this.expiryDate});
   final int id;
   final String name;
   final double price;
   final String? barcode;
+  final double wholesalePrice;
+  final double specialPrice;
+  final String? expiryDate;
   int stock;
 }
 
 class Customer {
-  Customer({required this.id, required this.name, this.phone = ''});
+  Customer({required this.id, required this.name, this.phone = '', this.priceCategory = 'مفرد', this.creditLimit = 0});
   final int id;
   final String name;
   final String phone;
+  final String priceCategory;
+  final double creditLimit;
 }
 
 class MmaxApp extends StatelessWidget {
@@ -85,7 +90,7 @@ class _MmaxHomeState extends State<MmaxHome> {
       final productRows = await db.getProducts();
       final savedStoreName = await db.setting('store_name');
       final customerRows = await db.getCustomers();
-      final loadedCustomers = customerRows.map((r) => Customer(id: r['id'] as int, name: r['name'] as String, phone: (r['phone'] as String?) ?? '')).toList();
+      final loadedCustomers = customerRows.map((r) => Customer(id: r['id'] as int, name: r['name'] as String, phone: (r['phone'] as String?) ?? '', priceCategory: (r['price_category'] as String?) ?? 'مفرد', creditLimit: (r['credit_limit'] as num?)?.toDouble() ?? 0)).toList();
       final loadedDebts = <int, double>{};
       for (final customer in loadedCustomers) { loadedDebts[customer.id] = await db.customerDebt(customer.id); }
       if (!mounted) return;
@@ -98,6 +103,9 @@ class _MmaxHomeState extends State<MmaxHome> {
             price: (r['price'] as num).toDouble(),
             stock: r['stock'] as int,
             barcode: r['barcode'] as String?,
+            wholesalePrice: (r['wholesale_price'] as num?)?.toDouble() ?? 0,
+            specialPrice: (r['special_price'] as num?)?.toDouble() ?? 0,
+            expiryDate: r['expiry_date'] as String?,
           )));
         customers
           ..clear()
