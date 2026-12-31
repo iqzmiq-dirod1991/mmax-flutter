@@ -272,7 +272,8 @@ class _MmaxHomeState extends State<MmaxHome> {
         : ListView.builder(shrinkWrap: true, itemCount: events.length, itemBuilder: (context, i) {
             final e = events[i];
             return ListTile(dense: true, leading: const Icon(Icons.history, color: teal),
-              title: Text(e['action'] as String), subtitle: Text('${e['details']}\n${(e['created_at'] as String).replaceFirst('T', ' ').split('.').first}'));
+              title: Text(e['action'] as String), subtitle: Text('${e['details']}
+${(e['created_at'] as String).replaceFirst('T', ' ').split('.').first}'));
           })),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
     ));
@@ -501,7 +502,9 @@ class _MmaxHomeState extends State<MmaxHome> {
                   child: ListTile(
                     dense: true,
                     title: Text('القسط ${item['installment_no']} • ${amount.toStringAsFixed(0)} د.ع'),
-                    subtitle: Text('الاستحقاق: ${dateLabel(item['due_date'] as String)}\nالمدفوع: ${paid.toStringAsFixed(0)} • المتبقي: ${left.toStringAsFixed(0)} د.ع\n$status', style: TextStyle(color: overdue ? Colors.red : null)),
+                    subtitle: Text('الاستحقاق: ${dateLabel(item['due_date'] as String)}
+المدفوع: ${paid.toStringAsFixed(0)} • المتبقي: ${left.toStringAsFixed(0)} د.ع
+$status', style: TextStyle(color: overdue ? Colors.red : null)),
                     isThreeLine: true,
                     trailing: left > 0.009 ? IconButton(tooltip: 'تسديد القسط', icon: const Icon(Icons.payments, color: teal), onPressed: () { Navigator.pop(dialogContext); payScheduledInstallment(customer, item); }) : const Icon(Icons.check_circle, color: Colors.green),
                   ),
@@ -604,7 +607,10 @@ class _MmaxHomeState extends State<MmaxHome> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) {
-        // Saturday is the first column; Dart weekday values are Monday=1 through Sunday=7.\n        final firstWeekday = (DateTime(month.year, month.month, 1).weekday + 1) % 7;\n        const monthNames = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];\n        final monthTitle = monthNames[month.month - 1];
+        // Saturday is the first column; Dart weekday values are Monday=1 through Sunday=7.
+        final firstWeekday = (DateTime(month.year, month.month, 1).weekday + 1) % 7;
+        const monthNames = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+        final monthTitle = monthNames[month.month - 1];
         final days = DateTime(month.year, month.month + 1, 0).day;
         final dayEvents = events.where((e) {
           final d = DateTime.parse(e['event_date'] as String);
@@ -637,7 +643,7 @@ class _MmaxHomeState extends State<MmaxHome> {
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 42),
                 itemBuilder: (ctx, index) {
                   if (index < firstWeekday) return const SizedBox.shrink();
-                  final day = index - firstWeekday + 1;
+                  final day = (index - firstWeekday + 1).toInt();
                   final date = DateTime(month.year, month.month, day);
                   final hasEvents = events.any((e) { final d = DateTime.parse(e['event_date'] as String); return d.year == date.year && d.month == date.month && d.day == date.day; });
                   final isSelected = selected.year == date.year && selected.month == date.month && selected.day == date.day;
