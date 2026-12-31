@@ -350,21 +350,26 @@ class _MmaxHomeState extends State<MmaxHome> {
 
   Future<void> showSettings() async {
     final controller = TextEditingController(text: storeName);
+    final phone = TextEditingController(text: await AppDatabase.instance.setting('store_phone') ?? '');
+    final address = TextEditingController(text: await AppDatabase.instance.setting('store_address') ?? '');
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('إعدادات المحل'),
-      content: TextField(controller: controller, decoration: const InputDecoration(labelText: 'اسم المحل')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
-      ],
+      title: const Text('إعدادات المحل والفاتورة'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: controller, decoration: const InputDecoration(labelText: 'اسم المحل / الشركة *')),
+        TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
+        TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ الإعدادات'))],
     ));
     if (ok == true && controller.text.trim().isNotEmpty) {
       await AppDatabase.instance.saveSetting('store_name', controller.text.trim());
-      await AppDatabase.instance.logEvent('تعديل الإعدادات', 'تم تغيير اسم المحل إلى: ${controller.text.trim()}');
+      await AppDatabase.instance.saveSetting('store_phone', phone.text.trim());
+      await AppDatabase.instance.saveSetting('store_address', address.text.trim());
+      await AppDatabase.instance.logEvent('تعديل الإعدادات', 'تم تحديث بيانات المحل والفاتورة');
       if (mounted) setState(() => storeName = controller.text.trim());
-      _notify('تم حفظ الإعدادات');
+      _notify('تم حفظ إعدادات المحل');
     }
-    controller.dispose();
+    controller.dispose(); phone.dispose(); address.dispose();
   }
 
   Future<void> addCustomer() async {
