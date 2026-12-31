@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -11,7 +12,7 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
-      version: 7,
+      version: 8,
       onConfigure: (db) async {
         // Enforce declared foreign-key relationships on every connection.
         await db.execute('PRAGMA foreign_keys = ON');
@@ -25,6 +26,7 @@ class AppDatabase {
         await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+        await db.execute('CREATE TABLE monthly_closures (id INTEGER PRIMARY KEY AUTOINCREMENT, section TEXT NOT NULL, year INTEGER NOT NULL, month INTEGER NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(section, year, month))');
         await db.execute('CREATE TABLE installments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, installment_no INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), paid_amount REAL NOT NULL DEFAULT 0, due_date TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE INDEX idx_installments_customer_due ON installments(customer_id, due_date)');
         await db.insert('customers', {'name': 'زبون نقدي عام', 'phone': '', 'created_at': DateTime.now().toIso8601String()});
@@ -55,6 +57,9 @@ class AppDatabase {
         if (oldVersion < 7) {
           await db.execute('ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
           await db.execute('ALTER TABLE invoice_items ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
+        }
+        if (oldVersion < 8) {
+          await db.execute('CREATE TABLE monthly_closures (id INTEGER PRIMARY KEY AUTOINCREMENT, section TEXT NOT NULL, year INTEGER NOT NULL, month INTEGER NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(section, year, month))');
         }
       },
     );
@@ -307,6 +312,37 @@ class AppDatabase {
     );
   }
 
+
+  Future<Map<String, Object?>> monthlyClosurePreview(String section, int year, int month) async {
+    final db = await database;
+    final start = DateTime(year, month, 1);
+    final end = DateTime(year, month + 1, 1);
+    if (section == 'الكاشير') {
+      final s = await salesSummaryPeriod(start: start, end: end);
+      return {'sales': s['sales'] ?? 0, 'cash': s['cash'] ?? 0, 'credit': s['credit'] ?? 0, 'cost': s['cost'] ?? 0, 'gross_profit': s['gross_profit'] ?? 0, 'invoice_count': s['count'] ?? 0};
+    }
+    if (section == 'المخازن') {
+      final r = await db.rawQuery('SELECT COUNT(*) AS products, COALESCE(SUM(stock),0) AS units FROM products');
+      return {'products': r.first['products'] ?? 0, 'units': r.first['units'] ?? 0};
+    }
+    final r = await db.rawQuery("SELECT COUNT(*) AS customers, COALESCE(SUM((SELECT COALESCE(SUM(total),0) FROM invoices i WHERE i.customer_id=c.id AND i.payment_type='credit') - (SELECT COALESCE(SUM(amount),0) FROM customer_payments p WHERE p.customer_id=c.id)),0) AS debt, COALESCE((SELECT SUM(amount) FROM customer_payments WHERE created_at >= ? AND created_at < ?),0) AS payments FROM customers c", [start.toIso8601String(), end.toIso8601String()]);
+    return {'customers': r.first['customers'] ?? 0, 'outstanding_debt': r.first['debt'] ?? 0, 'month_payments': r.first['payments'] ?? 0};
+  }
+
+  Future<bool> saveMonthlyClosure(String section, int year, int month) async {
+    final db = await database;
+    final existing = await db.query('monthly_closures', where: 'section = ? AND year = ? AND month = ?', whereArgs: [section, year, month], limit: 1);
+    if (existing.isNotEmpty) return false;
+    final summary = await monthlyClosurePreview(section, year, month);
+    await db.insert('monthly_closures', {'section': section, 'year': year, 'month': month, 'summary': jsonEncode(summary), 'created_at': DateTime.now().toIso8601String()});
+    await logEvent('إقفال شهري', 'تم إقفال قسم $section لشهر $month/$year مع الاحتفاظ بالبيانات الأصلية');
+    return true;
+  }
+
+  Future<List<Map<String, Object?>>> monthlyClosures() async {
+    final db = await database;
+    return db.query('monthly_closures', orderBy: 'year DESC, month DESC, section ASC');
+  }
 
   Future<void> updateProduct({required int id, required String name, required double price, required int stock, String? barcode, double wholesalePrice = 0, double specialPrice = 0, String? expiryDate, double costPrice = 0}) async {
     final db = await database;
