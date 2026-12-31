@@ -160,7 +160,7 @@ class _MmaxHomeState extends State<MmaxHome> {
                 if(picked==null)return;a=picked.start;b=picked.end.add(const Duration(days:1));
               }
               final result=await AppDatabase.instance.salesSummaryPeriod(start:a,end:b);
-              refresh(()=>{period=option,start=a,end=b,summary=result});
+              refresh(() { period=option; start=a; end=b; summary=result; });
             })
         ]),
         const SizedBox(height:8),
@@ -187,7 +187,7 @@ class _MmaxHomeState extends State<MmaxHome> {
   }
 
   Widget _reportBar(String label,double value,double total,Color color){
-    final fraction=total<=0?0.0:(value/total).clamp(0.0,1.0);
+    final fraction=total<=0?0.0:(value/total).clamp(0.0,1.0).toDouble();
     return Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(label),Text('${value.toStringAsFixed(0)} د.ع')]),
       const SizedBox(height:4),
@@ -265,7 +265,7 @@ class _MmaxHomeState extends State<MmaxHome> {
     final cost = TextEditingController(text: product.costPrice.toStringAsFixed(0));
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('تعديل المادة'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المادة')),
         TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
         TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
@@ -274,7 +274,7 @@ class _MmaxHomeState extends State<MmaxHome> {
         TextField(controller: special, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر الخاص')),
         TextField(controller: cost, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سعر الشراء / الكلفة')),
         TextField(controller: expiry, readOnly: true, decoration: InputDecoration(labelText: 'تاريخ الصلاحية', suffixIcon: IconButton(icon: const Icon(Icons.calendar_month), onPressed: () async { final d = await showDatePicker(context: ctx, firstDate: DateTime(2020), lastDate: DateTime(2100), initialDate: DateTime.tryParse(expiry.text) ?? DateTime.now()); if (d != null) expiry.text = d.toIso8601String().split('T').first; }))),
-      ]),
+      ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ التعديل')),
