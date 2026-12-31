@@ -191,9 +191,9 @@ class _MmaxHomeState extends State<MmaxHome> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('تسديد من \${customer.name}'),
+        title: Text('تسديد من ${customer.name}'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('الدين المتبقي: \${balance.toStringAsFixed(0)} د.ع'),
+          Text('الدين المتبقي: ${balance.toStringAsFixed(0)} د.ع'),
           TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'مبلغ التسديد (د.ع)')),
           TextField(controller: noteController, decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)')),
         ]),
@@ -228,23 +228,23 @@ class _MmaxHomeState extends State<MmaxHome> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('حساب \${customer.name}'),
+        title: Text('حساب ${customer.name}'),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('الدين المتبقي: \${balance.toStringAsFixed(0)} د.ع', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: teal)),
+              Text('الدين المتبقي: ${balance.toStringAsFixed(0)} د.ع', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: teal)),
               const Divider(),
               const Text('فواتير الآجل', style: TextStyle(fontWeight: FontWeight.bold)),
               if (invoices.isEmpty) const Text('لا توجد فواتير آجلة'),
               ...invoices.map((invoice) => ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text('فاتورة #\${invoice['id']}'),
+                title: Text("فاتورة #${invoice['id']}"),
                 subtitle: Text((invoice['created_at'] as String).replaceFirst('T', ' ').split('.').first),
-                trailing: Text('\${(invoice['total'] as num).toStringAsFixed(0)} د.ع'),
+                trailing: Text("${(invoice['total'] as num).toStringAsFixed(0)} د.ع"),
               )),
               const Divider(),
               const Text('التسديدات', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -252,7 +252,7 @@ class _MmaxHomeState extends State<MmaxHome> {
               ...payments.map((payment) => ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text('\${(payment['amount'] as num).toStringAsFixed(0)} د.ع'),
+                title: Text("${(payment['amount'] as num).toStringAsFixed(0)} د.ع"),
                 subtitle: Text((payment['created_at'] as String).replaceFirst('T', ' ').split('.').first),
               )),
             ],
