@@ -188,7 +188,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم المادة')),
           TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
           TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
-          TextField(controller: barcode, keyboardType: TextInputType.text, decoration: const InputDecoration(labelText: 'الباركود (اختياري)')),
+          TextField(controller: barcode, keyboardType: TextInputType.text, decoration: InputDecoration(labelText: 'الباركود (اختياري)', suffixIcon: IconButton(icon: const Icon(Icons.qr_code_scanner), onPressed: () async { final value = await _readBarcode(); if (value != null) barcode.text = value; }))),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
@@ -226,7 +226,7 @@ class _MmaxHomeState extends State<MmaxHome> {
         TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المادة')),
         TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
         TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
-        TextField(controller: barcode, decoration: const InputDecoration(labelText: 'الباركود (اختياري)')),
+        TextField(controller: barcode, decoration: InputDecoration(labelText: 'الباركود (اختياري)', suffixIcon: IconButton(icon: const Icon(Icons.qr_code_scanner), onPressed: () async { final value = await _readBarcode(); if (value != null) barcode.text = value; }))),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -597,8 +597,8 @@ class _MmaxHomeState extends State<MmaxHome> {
   }
 
 
-  Future<void> scanBarcode() async {
-    final code = await showDialog<String>(
+  Future<String?> _readBarcode() async {
+    return showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('مسح باركود المادة'),
@@ -624,6 +624,10 @@ class _MmaxHomeState extends State<MmaxHome> {
         ],
       ),
     );
+  }
+
+  Future<void> scanBarcode() async {
+    final code = await _readBarcode();
     if (code == null || !mounted) return;
     final matches = products.where((product) => product.barcode == code).toList();
     if (matches.isEmpty) {
