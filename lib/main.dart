@@ -589,6 +589,85 @@ class _MmaxHomeState extends State<MmaxHome> {
     }
   }
 
+
+  Future<void> showCalendar() async {
+    var month = DateTime(DateTime.now().year, DateTime.now().month);
+    var selected = DateTime.now();
+    var events = <Map<String, Object?>>[];
+    Future<void> loadMonth() async {
+      final start = DateTime(month.year, month.month, 1);
+      final end = DateTime(month.year, month.month + 1, 1);
+      events = await AppDatabase.instance.calendarEvents(start: start, end: end);
+    }
+    await loadMonth();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) {
+        final firstWeekday = DateTime(month.year, month.month, 1).weekday % 7;
+        final days = DateTime(month.year, month.month + 1, 0).day;
+        final dayEvents = events.where((e) {
+          final d = DateTime.parse(e['event_date'] as String);
+          return d.year == selected.year && d.month == selected.month && d.day == selected.day;
+        }).toList();
+        return AlertDialog(
+          title: const Text('تقويم المبيعات والاستحقاقات'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                IconButton(onPressed: () async { month = DateTime(month.year, month.month - 1); selected = DateTime(month.year, month.month, 1); await loadMonth(); refresh(() {}); }, icon: const Icon(Icons.chevron_right)),
+                Text('${month.year}/${month.month.toString().padLeft(2, '0')}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                IconButton(onPressed: () async { month = DateTime(month.year, month.month + 1); selected = DateTime(month.year, month.month, 1); await loadMonth(); refresh(() {}); }, icon: const Icon(Icons.chevron_left)),
+              ]),
+              const Row(children: [
+                Expanded(child: Center(child: Text('أحد'))), Expanded(child: Center(child: Text('اثنين'))),
+                Expanded(child: Center(child: Text('ثلاثاء'))), Expanded(child: Center(child: Text('أربعاء'))),
+                Expanded(child: Center(child: Text('خميس'))), Expanded(child: Center(child: Text('جمعة'))),
+                Expanded(child: Center(child: Text('سبت'))),
+              ]),
+              const SizedBox(height: 6),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: firstWeekday + days,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 42),
+                itemBuilder: (ctx, index) {
+                  if (index < firstWeekday) return const SizedBox.shrink();
+                  final day = index - firstWeekday + 1;
+                  final date = DateTime(month.year, month.month, day);
+                  final hasEvents = events.any((e) { final d = DateTime.parse(e['event_date'] as String); return d.year == date.year && d.month == date.month && d.day == date.day; });
+                  final isSelected = selected.year == date.year && selected.month == date.month && selected.day == date.day;
+                  return Padding(padding: const EdgeInsets.all(2), child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => refresh(() => selected = date),
+                    child: Container(
+                      decoration: BoxDecoration(color: isSelected ? teal : null, borderRadius: BorderRadius.circular(20), border: hasEvents && !isSelected ? Border.all(color: teal) : null),
+                      alignment: Alignment.center,
+                      child: Text('$day', style: TextStyle(color: isSelected ? Colors.white : null, fontWeight: hasEvents ? FontWeight.bold : FontWeight.normal)),
+                    ),
+                  ));
+                },
+              ),
+              const Divider(),
+              Align(alignment: Alignment.centerRight, child: Text('أحداث ${selected.year}/${selected.month.toString().padLeft(2, '0')}/${selected.day.toString().padLeft(2, '0')}', style: const TextStyle(fontWeight: FontWeight.bold))),
+              Flexible(child: dayEvents.isEmpty
+                ? const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد أحداث في هذا اليوم'))
+                : ListView(shrinkWrap: true, children: dayEvents.map((e) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(e['event_type'] == 'installment' ? Icons.event_busy : Icons.receipt_long, color: e['event_type'] == 'installment' ? Colors.deepOrange : teal),
+                    title: Text(e['title'] as String),
+                    subtitle: Text(e['details'] as String),
+                  )).toList())),
+            ]),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق'))],
+        );
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -600,7 +679,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           toolbarHeight: 76,
           title: Text(storeName, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600)),
           actions: [
-            IconButton(tooltip: 'التقويم', onPressed: () => _notify('التقويم قيد التطوير'), icon: const Icon(Icons.calendar_month)),
+            IconButton(tooltip: 'التقويم', onPressed: showCalendar, icon: const Icon(Icons.calendar_month)),
             IconButton(tooltip: 'الإعدادات', onPressed: showSettings, icon: const Icon(Icons.settings)),
             IconButton(tooltip: 'التقارير', onPressed: showReports, icon: const Icon(Icons.bar_chart)),
             PopupMenuButton<String>(tooltip: 'النسخ الاحتياطي', icon: const Icon(Icons.backup), onSelected: (v) { if (v == 'backup') backupDatabase(); if (v == 'restore') restoreDatabase(); }, itemBuilder: (_) => const [PopupMenuItem(value: 'backup', child: Text('إنشاء نسخة احتياطية')), PopupMenuItem(value: 'restore', child: Text('استعادة نسخة احتياطية'))]),
