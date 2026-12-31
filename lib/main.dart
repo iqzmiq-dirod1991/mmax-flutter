@@ -15,7 +15,7 @@ const page = Color(0xFFF3F5F6);
 const ink = Color(0xFF263331);
 
 class Product {
-  Product({required this.id, required this.name, required this.price, required this.stock, this.barcode, this.wholesalePrice = 0, this.specialPrice = 0, this.expiryDate});
+  Product({required this.id, required this.name, required this.price, required this.stock, this.barcode, this.wholesalePrice = 0, this.specialPrice = 0, this.expiryDate, this.costPrice = 0});
   final int id;
   final String name;
   final double price;
@@ -23,6 +23,7 @@ class Product {
   final double wholesalePrice;
   final double specialPrice;
   final String? expiryDate;
+  final double costPrice;
   int stock;
 }
 
@@ -106,6 +107,7 @@ class _MmaxHomeState extends State<MmaxHome> {
             wholesalePrice: (r['wholesale_price'] as num?)?.toDouble() ?? 0,
             specialPrice: (r['special_price'] as num?)?.toDouble() ?? 0,
             expiryDate: r['expiry_date'] as String?,
+            costPrice: (r['cost_price'] as num?)?.toDouble() ?? 0,
           )));
         customers
           ..clear()
@@ -192,6 +194,7 @@ class _MmaxHomeState extends State<MmaxHome> {
     final wholesale = TextEditingController();
     final special = TextEditingController();
     final expiry = TextEditingController();
+    final cost = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -203,6 +206,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           TextField(controller: barcode, keyboardType: TextInputType.text, decoration: InputDecoration(labelText: 'الباركود (اختياري)', suffixIcon: IconButton(icon: const Icon(Icons.qr_code_scanner), onPressed: () async { final value = await _readBarcode(); if (value != null) barcode.text = value; }))),
           TextField(controller: wholesale, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سعر الجملة (اختياري)')),
           TextField(controller: special, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر الخاص (اختياري)')),
+          TextField(controller: cost, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سعر الشراء / الكلفة (لحساب الربح)')),
           TextField(controller: expiry, readOnly: true, decoration: InputDecoration(labelText: 'تاريخ الصلاحية (اختياري)', suffixIcon: IconButton(icon: const Icon(Icons.calendar_month), onPressed: () async { final d = await showDatePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime(2100), initialDate: DateTime.now()); if (d != null) expiry.text = d.toIso8601String().split('T').first; }))),
         ]),
         actions: [
@@ -216,19 +220,20 @@ class _MmaxHomeState extends State<MmaxHome> {
       final parsedStock = int.tryParse(stock.text);
       final wholesaleValue = double.tryParse(wholesale.text.trim()) ?? 0;
       final specialValue = double.tryParse(special.text.trim()) ?? 0;
-      if (name.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0 || wholesaleValue < 0 || specialValue < 0) {
+      final costValue = double.tryParse(cost.text.trim()) ?? 0;
+      if (name.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0 || wholesaleValue < 0 || specialValue < 0 || costValue < 0) {
         _notify('تحقق من الاسم والسعر والكمية');
       } else {
         try {
-          final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text, wholesalePrice: wholesaleValue, specialPrice: specialValue, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim());
+          final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text, wholesalePrice: wholesaleValue, specialPrice: specialValue, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim(), costPrice: costValue);
           await AppDatabase.instance.logEvent('إضافة مادة', 'تمت إضافة المادة: ${name.text.trim()}');
-          if (mounted) setState(() => products.add(Product(id: id, name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim())));
+          if (mounted) setState(() => products.add(Product(id: id, name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(), wholesalePrice: wholesaleValue, specialPrice: specialValue, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim(), costPrice: costValue)));
         } catch (e) {
           _notify('تعذر حفظ المادة: $e');
         }
       }
     }
-    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose(); wholesale.dispose(); special.dispose(); expiry.dispose();
+    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose(); wholesale.dispose(); special.dispose(); expiry.dispose(); cost.dispose();
   }
 
 
@@ -627,6 +632,7 @@ class _MmaxHomeState extends State<MmaxHome> {
         'quantity': e.value,
         'unit_price': unitPrice(e.key),
         'line_total': unitPrice(e.key) * e.value,
+        'cost_price': e.key.costPrice,
       }).toList();
       await AppDatabase.instance.completeSale(
         customerId: selectedCustomer?.id,
