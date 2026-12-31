@@ -11,13 +11,19 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, total REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, payment_type TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE TABLE invoice_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL, FOREIGN KEY(invoice_id) REFERENCES invoices(id), FOREIGN KEY(product_id) REFERENCES products(id))');
+        await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.insert('customers', {'name': 'زبون نقدي عام', 'phone': '', 'created_at': DateTime.now().toIso8601String()});
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
+        }
       },
     );
     return _db!;
@@ -66,6 +72,34 @@ class AppDatabase {
         });
         await txn.rawUpdate('UPDATE products SET stock = stock - ? WHERE id = ?', [item['quantity'], item['product_id']]);
       }
+    });
+  }
+
+  Future<double> customerDebt(int customerId) async {
+    final db = await database;
+    final rows = await db.rawQuery('SELECT COALESCE((SELECT SUM(total) FROM invoices WHERE customer_id = ? AND payment_type = \'credit\'), 0) - COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id = ?), 0) AS balance', [customerId, customerId]);
+    return ((rows.first['balance'] as num?) ?? 0).toDouble();
+  }
+
+  Future<List<Map<String, Object?>>> customerCreditInvoices(int customerId) async {
+    final db = await database;
+    return db.query('invoices', where: 'customer_id = ? AND payment_type = ?', whereArgs: [customerId, 'credit'], orderBy: 'created_at DESC');
+  }
+
+  Future<List<Map<String, Object?>>> customerPayments(int customerId) async {
+    final db = await database;
+    return db.query('customer_payments', where: 'customer_id = ?', whereArgs: [customerId], orderBy: 'created_at DESC');
+  }
+
+  Future<void> addCustomerPayment({required int customerId, required double amount, String note = ''}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.rawQuery('SELECT COALESCE((SELECT SUM(total) FROM invoices WHERE customer_id = ? AND payment_type = \'credit\'), 0) - COALESCE((SELECT SUM(amount) FROM customer_payments WHERE customer_id = ?), 0) AS balance', [customerId, customerId]);
+      final balance = ((rows.first['balance'] as num?) ?? 0).toDouble();
+      if (amount <= 0 || amount > balance + 0.0001) {
+        throw StateError('مبلغ التسديد أكبر من الدين المتبقي أو غير صحيح');
+      }
+      await txn.insert('customer_payments', {'customer_id': customerId, 'amount': amount, 'note': note, 'created_at': DateTime.now().toIso8601String()});
     });
   }
 
