@@ -188,6 +188,9 @@ class _MmaxHomeState extends State<MmaxHome> {
     final price = TextEditingController();
     final stock = TextEditingController(text: '1');
     final barcode = TextEditingController();
+    final wholesale = TextEditingController();
+    final special = TextEditingController();
+    final expiry = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -197,6 +200,9 @@ class _MmaxHomeState extends State<MmaxHome> {
           TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
           TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
           TextField(controller: barcode, keyboardType: TextInputType.text, decoration: InputDecoration(labelText: 'الباركود (اختياري)', suffixIcon: IconButton(icon: const Icon(Icons.qr_code_scanner), onPressed: () async { final value = await _readBarcode(); if (value != null) barcode.text = value; }))),
+          TextField(controller: wholesale, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سعر الجملة (اختياري)')),
+          TextField(controller: special, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر الخاص (اختياري)')),
+          TextField(controller: expiry, readOnly: true, decoration: InputDecoration(labelText: 'تاريخ الصلاحية (اختياري)', suffixIcon: IconButton(icon: const Icon(Icons.calendar_month), onPressed: () async { final d = await showDatePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime(2100), initialDate: DateTime.now()); if (d != null) expiry.text = d.toIso8601String().split('T').first; }))),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
@@ -207,11 +213,13 @@ class _MmaxHomeState extends State<MmaxHome> {
     if (ok == true) {
       final parsedPrice = double.tryParse(price.text);
       final parsedStock = int.tryParse(stock.text);
-      if (name.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0) {
+      final wholesaleValue = double.tryParse(wholesale.text.trim()) ?? 0;
+      final specialValue = double.tryParse(special.text.trim()) ?? 0;
+      if (name.text.trim().isEmpty || parsedPrice == null || parsedPrice < 0 || parsedStock == null || parsedStock < 0 || wholesaleValue < 0 || specialValue < 0) {
         _notify('تحقق من الاسم والسعر والكمية');
       } else {
         try {
-          final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text);
+          final id = await AppDatabase.instance.insertProduct(name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text, wholesalePrice: wholesaleValue, specialPrice: specialValue, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim());
           await AppDatabase.instance.logEvent('إضافة مادة', 'تمت إضافة المادة: ${name.text.trim()}');
           if (mounted) setState(() => products.add(Product(id: id, name: name.text.trim(), price: parsedPrice, stock: parsedStock, barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim())));
         } catch (e) {
@@ -219,7 +227,7 @@ class _MmaxHomeState extends State<MmaxHome> {
         }
       }
     }
-    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose();
+    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose(); wholesale.dispose(); special.dispose(); expiry.dispose();
   }
 
 
@@ -228,6 +236,9 @@ class _MmaxHomeState extends State<MmaxHome> {
     final price = TextEditingController(text: product.price.toStringAsFixed(0));
     final stock = TextEditingController(text: product.stock.toString());
     final barcode = TextEditingController(text: product.barcode ?? '');
+    final wholesale = TextEditingController(text: product.wholesalePrice.toStringAsFixed(0));
+    final special = TextEditingController(text: product.specialPrice.toStringAsFixed(0));
+    final expiry = TextEditingController(text: product.expiryDate ?? '');
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('تعديل المادة'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -235,6 +246,9 @@ class _MmaxHomeState extends State<MmaxHome> {
         TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
         TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
         TextField(controller: barcode, decoration: InputDecoration(labelText: 'الباركود (اختياري)', suffixIcon: IconButton(icon: const Icon(Icons.qr_code_scanner), onPressed: () async { final value = await _readBarcode(); if (value != null) barcode.text = value; }))),
+        TextField(controller: wholesale, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سعر الجملة')),
+        TextField(controller: special, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر الخاص')),
+        TextField(controller: expiry, readOnly: true, decoration: InputDecoration(labelText: 'تاريخ الصلاحية', suffixIcon: IconButton(icon: const Icon(Icons.calendar_month), onPressed: () async { final d = await showDatePicker(context: ctx, firstDate: DateTime(2020), lastDate: DateTime(2100), initialDate: DateTime.tryParse(expiry.text) ?? DateTime.now()); if (d != null) expiry.text = d.toIso8601String().split('T').first; }))),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -244,18 +258,20 @@ class _MmaxHomeState extends State<MmaxHome> {
     if (ok == true) {
       final p = double.tryParse(price.text.trim());
       final q = int.tryParse(stock.text.trim());
-      if (name.text.trim().isEmpty || p == null || p < 0 || q == null || q < 0) {
+      final w = double.tryParse(wholesale.text.trim()) ?? 0;
+      final s = double.tryParse(special.text.trim()) ?? 0;
+      if (name.text.trim().isEmpty || p == null || p < 0 || q == null || q < 0 || w < 0 || s < 0) {
         _notify('تحقق من الاسم والسعر والكمية');
       } else {
         try {
-          await AppDatabase.instance.updateProduct(id: product.id, name: name.text.trim(), price: p, stock: q, barcode: barcode.text);
+          await AppDatabase.instance.updateProduct(id: product.id, name: name.text.trim(), price: p, stock: q, barcode: barcode.text, wholesalePrice: w, specialPrice: s, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim());
           await AppDatabase.instance.logEvent('تعديل مادة', 'تم تعديل المادة: ${name.text.trim()}');
-          if (mounted) setState(() { final index = products.indexOf(product); products[index] = Product(id: product.id, name: name.text.trim(), price: p, stock: q, barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim()); });
+          if (mounted) setState(() { final index = products.indexOf(product); products[index] = Product(id: product.id, name: name.text.trim(), price: p, stock: q, barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(), wholesalePrice: w, specialPrice: s, expiryDate: expiry.text.trim().isEmpty ? null : expiry.text.trim()); });
           _notify('تم تحديث المادة');
         } catch (e) { _notify('تعذر تعديل المادة: $e'); }
       }
     }
-    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose();
+    name.dispose(); price.dispose(); stock.dispose(); barcode.dispose(); wholesale.dispose(); special.dispose(); expiry.dispose();
   }
 
   Future<void> deleteProduct(Product product) async {
