@@ -114,6 +114,56 @@ class _MmaxHomeState extends State<MmaxHome> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
+
+  Future<void> showReports() async {
+    final db = AppDatabase.instance;
+    final summary = await db.salesSummary();
+    final invoices = await db.recentInvoices();
+    if (!mounted) return;
+    String money(double value) => '\${value.toStringAsFixed(0)} د.ع';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تقارير المبيعات'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _reportTile('مبيعات اليوم', money(summary['today'] ?? 0), Icons.today),
+                _reportTile('إجمالي المبيعات', money(summary['all'] ?? 0), Icons.trending_up),
+                _reportTile('المبيعات النقدية', money(summary['cash'] ?? 0), Icons.payments),
+                _reportTile('المبيعات الآجلة', money(summary['credit'] ?? 0), Icons.receipt_long),
+                _reportTile('عدد الفواتير', (summary['count'] ?? 0).toStringAsFixed(0), Icons.description),
+                const Divider(),
+                const Text('آخر الفواتير', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+                if (invoices.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد فواتير بعد')),
+                ...invoices.map((invoice) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('فاتورة #\${invoice['id']} - \${invoice['customer_name'] ?? 'زبون نقدي عام'}'),
+                  subtitle: Text('\${(invoice['created_at'] as String).replaceFirst('T', ' ').split('.').first} • \${invoice['payment_type'] == 'credit' ? 'آجل' : 'نقدي'}'),
+                  trailing: Text(money((invoice['total'] as num).toDouble())),
+                )),
+              ],
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق'))],
+      ),
+    );
+  }
+
+  Widget _reportTile(String label, String value, IconData icon) => ListTile(
+    dense: true,
+    contentPadding: EdgeInsets.zero,
+    leading: Icon(icon, color: teal),
+    title: Text(label),
+    trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, color: teal)),
+  );
+
   Future<void> addProduct() async {
     final name = TextEditingController();
     final price = TextEditingController();
@@ -330,7 +380,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           actions: [
             IconButton(tooltip: 'التقويم', onPressed: () => _notify('التقويم قيد التطوير'), icon: const Icon(Icons.calendar_month)),
             IconButton(tooltip: 'الإعدادات', onPressed: () => _notify('الإعدادات قيد التطوير'), icon: const Icon(Icons.settings)),
-            IconButton(tooltip: 'التقارير', onPressed: () => _notify('التقارير قيد التطوير'), icon: const Icon(Icons.bar_chart)),
+            IconButton(tooltip: 'التقارير', onPressed: showReports, icon: const Icon(Icons.bar_chart)),
             IconButton(tooltip: 'النسخ الاحتياطي', onPressed: () => _notify('النسخ الاحتياطي قيد التطوير'), icon: const Icon(Icons.cloud_upload)),
             IconButton(tooltip: 'السجل', onPressed: () => _notify('سجل العمليات قيد التطوير'), icon: const Icon(Icons.history)),
           ],
@@ -457,7 +507,7 @@ class _MmaxHomeState extends State<MmaxHome> {
               return Card(child: ListTile(
                 leading: const Icon(Icons.inventory_2_outlined),
                 title: Text(product.name),
-                subtitle: Text('الكمية: ${product.stock}'),
+                subtitle: Text('الكمية: ${product.stock}${product.stock <= 5 ? ' • مخزون منخفض' : ''}', style: TextStyle(color: product.stock <= 5 ? Colors.deepOrange : null)),
                 trailing: Text('${product.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
               ));
             })),
