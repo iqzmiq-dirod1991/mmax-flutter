@@ -11,10 +11,10 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'mmax_local.db'),
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)');
-        await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), created_at TEXT NOT NULL)');
+        await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL CHECK(price >= 0), stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), barcode TEXT, created_at TEXT NOT NULL)');
         await db.execute('CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, total REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, payment_type TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
         await db.execute('CREATE TABLE invoice_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price REAL NOT NULL, line_total REAL NOT NULL, FOREIGN KEY(invoice_id) REFERENCES invoices(id), FOREIGN KEY(product_id) REFERENCES products(id))');
         await db.execute('CREATE TABLE customer_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), note TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
@@ -36,6 +36,10 @@ class AppDatabase {
           await db.execute('CREATE TABLE installments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, installment_no INTEGER NOT NULL, amount REAL NOT NULL CHECK(amount > 0), paid_amount REAL NOT NULL DEFAULT 0, due_date TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(customer_id) REFERENCES customers(id))');
           await db.execute('CREATE INDEX idx_installments_customer_due ON installments(customer_id, due_date)');
         }
+        if (oldVersion < 5) {
+          await db.execute('ALTER TABLE products ADD COLUMN barcode TEXT');
+          await db.execute('CREATE UNIQUE INDEX idx_products_barcode ON products(barcode) WHERE barcode IS NOT NULL AND barcode != ""');
+        }
       },
     );
     return _db!;
@@ -51,9 +55,10 @@ class AppDatabase {
     return db.query('customers', orderBy: 'id');
   }
 
-  Future<int> insertProduct({required String name, required double price, required int stock}) async {
+  Future<int> insertProduct({required String name, required double price, required int stock, String? barcode}) async {
     final db = await database;
-    return db.insert('products', {'name': name, 'price': price, 'stock': stock, 'created_at': DateTime.now().toIso8601String()});
+    final code = barcode?.trim();
+    return db.insert('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code, 'created_at': DateTime.now().toIso8601String()});
   }
 
   Future<int> insertCustomer({required String name, required String phone}) async {
@@ -211,9 +216,10 @@ class AppDatabase {
   }
 
 
-  Future<void> updateProduct({required int id, required String name, required double price, required int stock}) async {
+  Future<void> updateProduct({required int id, required String name, required double price, required int stock, String? barcode}) async {
     final db = await database;
-    await db.update('products', {'name': name, 'price': price, 'stock': stock}, where: 'id = ?', whereArgs: [id]);
+    final code = barcode?.trim();
+    await db.update('products', {'name': name, 'price': price, 'stock': stock, 'barcode': code == null || code.isEmpty ? null : code}, where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> deleteProduct(int id) async {
