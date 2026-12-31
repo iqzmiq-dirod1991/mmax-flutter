@@ -55,6 +55,7 @@ class _MmaxHomeState extends State<MmaxHome> {
   String productQuery = '';
   String customerQuery = '';
   String priceType = 'مفرد';
+  String storeName = 'MMAX';
   bool loading = true;
   bool saving = false;
   final discountController = TextEditingController();
@@ -75,6 +76,7 @@ class _MmaxHomeState extends State<MmaxHome> {
     try {
       final db = AppDatabase.instance;
       final productRows = await db.getProducts();
+      final savedStoreName = await db.setting('store_name');
       final customerRows = await db.getCustomers();
       final loadedCustomers = customerRows.map((r) => Customer(id: r['id'] as int, name: r['name'] as String, phone: (r['phone'] as String?) ?? '')).toList();
       final loadedDebts = <int, double>{};
@@ -96,6 +98,7 @@ class _MmaxHomeState extends State<MmaxHome> {
           ..clear()
           ..addAll(loadedDebts);
         selectedCustomer = customers.isEmpty ? null : customers.first;
+        storeName = (savedStoreName == null || savedStoreName.isEmpty) ? 'MMAX' : savedStoreName;
         loading = false;
       });
     } catch (e) {
@@ -198,6 +201,94 @@ class _MmaxHomeState extends State<MmaxHome> {
       }
     }
     name.dispose(); price.dispose(); stock.dispose();
+  }
+
+
+  Future<void> editProduct(Product product) async {
+    final name = TextEditingController(text: product.name);
+    final price = TextEditingController(text: product.price.toStringAsFixed(0));
+    final stock = TextEditingController(text: product.stock.toString());
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('تعديل المادة'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المادة')),
+        TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر')),
+        TextField(controller: stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ التعديل')),
+      ],
+    ));
+    if (ok == true) {
+      final p = double.tryParse(price.text.trim());
+      final q = int.tryParse(stock.text.trim());
+      if (name.text.trim().isEmpty || p == null || p < 0 || q == null || q < 0) {
+        _notify('تحقق من الاسم والسعر والكمية');
+      } else {
+        try {
+          await AppDatabase.instance.updateProduct(id: product.id, name: name.text.trim(), price: p, stock: q);
+          await AppDatabase.instance.logEvent('تعديل مادة', 'تم تعديل المادة: ${name.text.trim()}');
+          if (mounted) setState(() { final index = products.indexOf(product); products[index] = Product(id: product.id, name: name.text.trim(), price: p, stock: q); });
+          _notify('تم تحديث المادة');
+        } catch (e) { _notify('تعذر تعديل المادة: $e'); }
+      }
+    }
+    name.dispose(); price.dispose(); stock.dispose();
+  }
+
+  Future<void> deleteProduct(Product product) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف المادة'),
+      content: Text('هل تريد حذف "${product.name}"؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+      ],
+    ));
+    if (ok == true) {
+      try {
+        await AppDatabase.instance.deleteProduct(product.id);
+        await AppDatabase.instance.logEvent('حذف مادة', 'تم حذف المادة: ${product.name}');
+        if (mounted) setState(() { products.remove(product); cart.remove(product); });
+        _notify('تم حذف المادة');
+      } catch (e) { _notify('تعذر الحذف: $e'); }
+    }
+  }
+
+  Future<void> showAuditLog() async {
+    final events = await AppDatabase.instance.auditEvents();
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('سجل العمليات'),
+      content: SizedBox(width: double.maxFinite, child: events.isEmpty
+        ? const Text('لا توجد عمليات مسجلة بعد')
+        : ListView.builder(shrinkWrap: true, itemCount: events.length, itemBuilder: (context, i) {
+            final e = events[i];
+            return ListTile(dense: true, leading: const Icon(Icons.history, color: teal),
+              title: Text(e['action'] as String), subtitle: Text('${e['details']}\n${(e['created_at'] as String).replaceFirst('T', ' ').split('.').first}'));
+          })),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+    ));
+  }
+
+  Future<void> showSettings() async {
+    final controller = TextEditingController(text: storeName);
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('إعدادات المحل'),
+      content: TextField(controller: controller, decoration: const InputDecoration(labelText: 'اسم المحل')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+      ],
+    ));
+    if (ok == true && controller.text.trim().isNotEmpty) {
+      await AppDatabase.instance.saveSetting('store_name', controller.text.trim());
+      await AppDatabase.instance.logEvent('تعديل الإعدادات', 'تم تغيير اسم المحل إلى: ${controller.text.trim()}');
+      if (mounted) setState(() => storeName = controller.text.trim());
+      _notify('تم حفظ الإعدادات');
+    }
+    controller.dispose();
   }
 
   Future<void> addCustomer() async {
@@ -376,13 +467,13 @@ class _MmaxHomeState extends State<MmaxHome> {
           backgroundColor: teal,
           foregroundColor: Colors.white,
           toolbarHeight: 76,
-          title: const Text('نظام المبيعات', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600)),
+          title: Text(storeName, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600)),
           actions: [
             IconButton(tooltip: 'التقويم', onPressed: () => _notify('التقويم قيد التطوير'), icon: const Icon(Icons.calendar_month)),
-            IconButton(tooltip: 'الإعدادات', onPressed: () => _notify('الإعدادات قيد التطوير'), icon: const Icon(Icons.settings)),
+            IconButton(tooltip: 'الإعدادات', onPressed: showSettings, icon: const Icon(Icons.settings)),
             IconButton(tooltip: 'التقارير', onPressed: showReports, icon: const Icon(Icons.bar_chart)),
             IconButton(tooltip: 'النسخ الاحتياطي', onPressed: () => _notify('النسخ الاحتياطي قيد التطوير'), icon: const Icon(Icons.cloud_upload)),
-            IconButton(tooltip: 'السجل', onPressed: () => _notify('سجل العمليات قيد التطوير'), icon: const Icon(Icons.history)),
+            IconButton(tooltip: 'السجل', onPressed: showAuditLog, icon: const Icon(Icons.history)),
           ],
         ),
         body: loading
@@ -508,7 +599,8 @@ class _MmaxHomeState extends State<MmaxHome> {
                 leading: const Icon(Icons.inventory_2_outlined),
                 title: Text(product.name),
                 subtitle: Text('الكمية: ${product.stock}${product.stock <= 5 ? ' • مخزون منخفض' : ''}', style: TextStyle(color: product.stock <= 5 ? Colors.deepOrange : null)),
-                trailing: Text('${product.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('${product.price.toStringAsFixed(0)} د.ع', style: const TextStyle(color: teal, fontWeight: FontWeight.bold)), PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') editProduct(product); if (v == 'delete') deleteProduct(product); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('تعديل')), PopupMenuItem(value: 'delete', child: Text('حذف'))])]),
+                onTap: () => editProduct(product),
               ));
             })),
       ]),
