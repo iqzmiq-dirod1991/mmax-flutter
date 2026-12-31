@@ -142,7 +142,9 @@ class AppDatabase {
       if (count < 1 || count > 60 || unscheduled <= 0.009) throw StateError('لا يوجد دين غير مجدول أو عدد الأقساط غير صحيح');
       final part = unscheduled / count;
       for (var i = 0; i < count; i++) {
-        final targetMonth = DateTime(firstDueDate.year, firstDueDate.month + i, 1);\n        final lastDay = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;\n        final due = DateTime(targetMonth.year, targetMonth.month, firstDueDate.day > lastDay ? lastDay : firstDueDate.day);
+        final targetMonth = DateTime(firstDueDate.year, firstDueDate.month + i, 1);
+        final lastDay = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
+        final due = DateTime(targetMonth.year, targetMonth.month, firstDueDate.day > lastDay ? lastDay : firstDueDate.day);
         await txn.insert('installments', {'customer_id': customerId, 'installment_no': i + 1, 'amount': i == count - 1 ? unscheduled - (part * (count - 1)) : part, 'paid_amount': 0, 'due_date': due.toIso8601String(), 'created_at': DateTime.now().toIso8601String()});
       }
     });
